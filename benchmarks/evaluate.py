@@ -10,6 +10,8 @@ from typing import Any
 
 from invoice_lens.documents import DocumentError, inspect_pdf, render_page
 from invoice_lens.domain import Review
+from invoice_lens.engines import Engine
+from invoice_lens.ocr import recognize_pages
 from invoice_lens.orders import read_orders
 from invoice_lens.reconciliation import review_document
 
@@ -76,17 +78,18 @@ def _exact(result: Review, case: dict[str, Any]) -> bool:
     )
 
 
-def synthetic() -> bool:
+def synthetic(engine: Engine = "paddleocr") -> bool:
     with (ROOT / "data/purchase_orders.csv").open(newline="", encoding="utf-8-sig") as file:
         orders = read_orders(file)
-    predictions = {
-        path.name: review_document(
-            inspect_pdf(path.read_bytes()), orders, required_rate=Decimal("19")
-        )
-        for path in (ROOT / "data/invoices").glob("*.pdf")
-    }
+    predictions = {}
+    for path in (ROOT / "data/invoices").glob("*.pdf"):
+        data = path.read_bytes()
+        pages = recognize_pages(data, inspect_pdf(data), engine=engine)
+        if pages[0].ocr_error:
+            print("OCR unavailable", pages[0].ocr_error)
+        predictions[path.name] = review_document(pages, orders, required_rate=Decimal("19"))
     cases = json.loads((ROOT / "evaluation/expected.json").read_text(encoding="utf-8"))
-    exact = pending = false_matches = 0
+    exact = false_matches = 0
     for case in cases:
         result = predictions.get(case["file"])
         if result is None:
@@ -97,16 +100,10 @@ def synthetic() -> bool:
         if _exact(result, case):
             exact += 1
             print(case["file"], "exact", result.status, result.invoice_minus_po_net)
-        elif case["pdf_type"] != "text" and any(f.code == "ocr_required" for f in result.findings):
-            pending += 1
-            print(case["file"], "pending OCR")
         else:
-            print(case["file"], "failed")
-    print(
-        f"Synthetic complete cases {exact}/{len(cases)} | pending {pending}"
-        f" | false matches {false_matches}"
-    )
-    return exact + pending == len(cases) and not false_matches
+            print(case["file"], "failed", [f.code for f in result.findings])
+    print(f"Synthetic complete cases {exact}/{len(cases)} | false matches {false_matches}")
+    return exact == len(cases) == 4 and not false_matches
 
 
 def real_pages() -> bool:
@@ -146,9 +143,10 @@ def real_pages() -> bool:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--engine", choices=["paddleocr", "tesseract"], default="paddleocr")
     parser.add_argument("--real-pages", action="store_true", help="Run the real routing check only")
     args = parser.parse_args()
     logging.getLogger("pdfminer").setLevel(logging.CRITICAL)
     if args.real_pages:
         logging.disable(logging.CRITICAL)
-    raise SystemExit(0 if (real_pages() if args.real_pages else synthetic()) else 1)
+    raise SystemExit(0 if (real_pages() if args.real_pages else synthetic(args.engine)) else 1)

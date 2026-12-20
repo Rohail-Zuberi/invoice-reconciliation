@@ -16,6 +16,14 @@ dependencies = [
 
 [project.optional-dependencies]
 ui = ["streamlit>=1.56,<2"]
+ocr = [
+    "certifi",
+    "numpy==2.3.5",
+    "paddleocr==3.8.0",
+    "paddlex[ocr-core]==3.8.0",
+    "paddlepaddle==3.2.2",
+]
+benchmark = ["psutil==7.2.2", "tesserocr==2.13.0"]
 dev = ["hypothesis>=6", "mypy>=1.15", "pypdf>=5", "pytest>=8", "ruff>=0.11"]
 
 [tool.setuptools.packages.find]
@@ -39,5 +47,5 @@ strict = true
 files = ["src"]
 
 [[tool.mypy.overrides]]
-module = "pypdfium2.*"
+module = ["pypdfium2.*", "paddleocr.*", "psutil.*", "tesserocr.*"]
 ignore_missing_imports = true

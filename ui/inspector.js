@@ -20,9 +20,15 @@ export default function render({ parentElement, data }) {
   get("page").textContent = "Page " + data.page + " of " + data.pages + " · " + data.rotation + "°";
   get("number").textContent = String(data.page);
   const blocked = !review.lines;
+  const methods = {pdf: "PDF text", paddleocr: "PaddleOCR", tesseract: "Tesseract"};
+  if (!blocked && data.reason) {
+    get("route").hidden = false;
+    get("route").textContent = "Local OCR · " + data.reason;
+  }
   get("status").textContent = review.status === "match" ? "Match" : "Review required";
   get("status").classList.toggle("pending", review.status === "review");
   get("reason").textContent = data.reason || review.reason;
+  get("ocrDetail").textContent = data.ocrError || "";
   get("views").hidden = get("selection").hidden = get("summary").hidden = blocked;
   get("empty").hidden = !blocked;
   if (blocked && !data.reason) {
@@ -58,6 +64,11 @@ export default function render({ parentElement, data }) {
 
   function highlight(word, refs = [Number(indices.get(word))]) {
     selected = word;
+    const score = word.confidence > 0.99 ? ">99%" : Math.round(100 * word.confidence) + "%";
+    const confidence = word.confidence == null ? "" : " · " + score;
+    get("method").textContent = methods[word.method] + confidence;
+    get("method").title = word.method === "pdf" ? "Embedded PDF text" :
+      (word.method === "paddleocr" ? "Text span" : "Word") + " recognition score. Check the printed value.";
     get("value").textContent = refs.map(i => words[i].text).join(" ");
     for (const button of parentElement.querySelectorAll("[data-index]")) {
       const active = refs.includes(Number(button.dataset.index));

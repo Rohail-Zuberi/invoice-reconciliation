@@ -192,7 +192,11 @@ def review_document(
             code="page_count",
             message="Only single-page invoices can be compared",
         )
-    elif pages[0].ocr_reason:
+    elif pages[0].ocr_error:
+        problem = Finding(
+            kind="evidence", code="ocr_failed", message="OCR could not read this page"
+        )
+    elif pages[0].ocr_reason and not pages[0].words:
         problem = Finding(kind="evidence", code="ocr_required", message="OCR required")
     else:
         invoice = extract_invoice(pages[0].words)

@@ -29,25 +29,77 @@ _HEADER: Labels = {
     "currency": ("currency", "währung"),
 }
 _COLUMNS: Labels = {
-    "sku": ("sku", "artnr", "artikelnummer", "artikelnr", "product code", "item code", "code"),
-    "description": ("description", "bezeichnung", "beschreibung", "artikel"),
-    "quantity": ("qty", "quantity", "menge", "anzahl"),
-    "price": ("unit price", "unit cost", "einzelpreis", "stückpreis"),
-    "amount": ("amount", "line total", "total", "gesamt", "gesamtpreis", "betrag", "net amount"),
+    "sku": (
+        "sku",
+        "artnr",
+        "artikelnummer",
+        "artikelnr",
+        "product code",
+        "item code",
+        "code",
+        "product",
+    ),
+    "description": (
+        "description",
+        "bezeichnung",
+        "beschreibung",
+        "artikel",
+        "details",
+        "posbeschreibung",
+    ),
+    "quantity": ("qty", "quantity", "menge", "anzahl", "mengeme"),
+    "price": ("unit price", "unitprice", "unit cost", "einzelpreis", "stückpreis"),
+    "amount": (
+        "amount",
+        "line total",
+        "total",
+        "gesamt",
+        "gesamtpreis",
+        "betrag",
+        "net amount",
+        "net",
+        "wert",
+        "gesamtin",
+    ),
+    "position": ("pos", "line", "position"),
+    "pack": ("pack",),
+    "tax": ("vat",),
 }
 _TOTALS: Labels = {
     "subtotal": ("subtotal", "sub total", "zwischensumme"),
-    "net": ("net total", "net amount", "nettobetrag", "nettosumme", "summe netto"),
-    "carriage": ("carriage", "freight", "shipping", "versandkosten", "fracht"),
+    "net": (
+        "net total",
+        "net amount",
+        "nettobetrag",
+        "nettosumme",
+        "summe netto",
+        "total net amount",
+    ),
+    "carriage": ("carriage", "carriage net", "freight", "shipping", "versandkosten", "fracht"),
     "tax": ("vat", "mwst", "ust", "mehrwertsteuer", "umsatzsteuer"),
-    "vat_total": ("total vat", "vat total", "mwst gesamt"),
-    "gross": ("total", "grand total", "gross total", "brutto", "bruttobetrag", "rechnungsbetrag"),
+    "vat_total": ("total vat", "vat total", "mwst gesamt", "total vat amount"),
+    "gross": (
+        "total",
+        "grand total",
+        "gross total",
+        "brutto",
+        "bruttobetrag",
+        "rechnungsbetrag",
+        "rechnungssumme",
+        "invoice total",
+    ),
     "unsupported": ("surcharge", "discount", "rabatt", "zuschlag", "handling fee"),
 }
 
 
 def _key(word: Evidence) -> str:
-    return re.sub(r"[\W_]+", "", word.text.casefold())
+    text = re.sub(r"\s*\((?:eur|gbp)\)$", "", word.text.casefold())
+    # One OCR box may cover the whole tax heading, including the rate.
+    if heading := re.fullmatch(
+        r"(?:zzgl\.?\s*)?(umsatzsteuer|mwst|vat)\.?\s*\d+(?:[.,]\d+)?\s*%", text
+    ):
+        return heading[1]
+    return re.sub(r"[\W_]+", "", text)
 
 
 def _labels(row: Row, labels: Labels) -> Iterator[tuple[str, int, int]]:
@@ -68,7 +120,15 @@ def _labels(row: Row, labels: Labels) -> Iterator[tuple[str, int, int]]:
 
 def _locale(rows: list[Row]) -> Locale | None:
     keys = {_key(w) for row in rows for w in row}
-    german = keys & {"einzelpreis", "rechnungsdatum", "währung", "mwst", "nettobetrag"}
+    german = keys & {
+        "einzelpreis",
+        "rechnungsdatum",
+        "währung",
+        "mwst",
+        "nettobetrag",
+        "rechnung",
+        "umsatzsteuer",
+    }
     english = keys & {"qty", "currency", "subtotal", "vat", "invoice"}
     if bool(english) == bool(german):
         return None
@@ -101,14 +161,47 @@ def _identifier(words: Row) -> Reading[Identifier]:
 
 def _headers(rows: list[Row]) -> dict[str, Row]:
     candidates: dict[str, list[Row]] = defaultdict(list)
-    for row in rows:
+    date_lines: list[Row] = []
+    for index, row in enumerate(rows):
         labels = list(_labels(row, _HEADER))
+        # A horizontal header band can put several values on the next baseline.
+        if (
+            [name for name, _, _ in labels] == ["number", "date"]
+            and labels[0][2] == labels[1][1]
+            and index + 1 < len(rows)
+        ):
+            following = rows[index + 1]
+            for name, start, end in labels:
+                left, right = row[start].box.left, row[end - 1].box.right
+                hits = [w for w in following if left <= (w.box.left + w.box.right) / 2 <= right]
+                candidates[name].append(hits)
+            continue
         if not labels and len(row) == 2 and _key(row[0]) in {"invoice", "rechnung"}:
-            if _key(row[1]) != "an":
+            if any(c.isdigit() for c in row[1].text):
                 candidates["number"].append(row[1:])
+                if index + 1 < len(rows):
+                    # A numeric date directly under the invoice identifier.
+                    date_lines.extend(
+                        [w]
+                        for w in rows[index + 1]
+                        if re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", w.text)
+                        and row[1].box.left <= (w.box.left + w.box.right) / 2 <= row[1].box.right
+                    )
+        if re.fullmatch(r"[^\d,]+,\s*\d{1,2}\.\s+[A-Za-zäÄ]+\s+\d{4}", _text(row)):
+            date_lines.append(row)
         for i, (name, _, end) in enumerate(labels):
             stop = labels[i + 1][1] if i + 1 < len(labels) else len(row)
-            candidates[name].append([w for w in row[end:stop] if w.text != ":"])
+            values = [w for w in row[end:stop] if w.text != ":"]
+            if (
+                name == "date"
+                and len(values) > 1
+                and parse_date(values[0].text, "de")
+                and not any(re.search(r"\d", w.text) for w in values[1:])
+            ):
+                values = values[:1]
+            candidates[name].append(values)
+    if not candidates["date"] and len(date_lines) == 1:
+        candidates["date"] = date_lines
     # Conflicting candidates cannot be resolved by taking the last one.
     return {name: [w for group in groups for w in group] for name, groups in candidates.items()}
 
@@ -116,10 +209,14 @@ def _headers(rows: list[Row]) -> dict[str, Row]:
 def _columns(row: Row) -> dict[str, float] | None:
     columns = {}
     for name, start, end in _labels(row, _COLUMNS):
+        if name == "tax" and name in columns:
+            name = "tax_amount"
         if name in columns:
             return None
         columns[name] = (row[start].box.left + row[end - 1].box.right) / 2
-    if "amount" in columns and len(columns) >= 3:
+    if "amount" in columns and (
+        len(columns) >= 3 or any(_key(w) == "posbeschreibung" for w in row)
+    ):
         return columns
     return None
 
@@ -131,31 +228,91 @@ def _line(row: Row, columns: dict[str, float], locale: Locale | None) -> Invoice
         middle = (word.box.left + word.box.right) / 2
         target = min((abs(anchor - middle), key) for key, anchor in columns.items())[1]
         cells[target].append(word)
+
+    def numeric_cell(key: str) -> Reading[Number]:
+        cell = cells[key]
+        # Descriptions and printed units can spill into a numeric column.
+        # Leave multiple numbers, prices with damaged digits and signs unresolved.
+        if len(cell) > 1:
+            numbers = [w for w in cell if not w.text.isalpha()]
+            if len(numbers) == 1:
+                cell = numbers
+        return _number(cell, locale)
+
     return InvoiceLine(
         sku=_identifier(cells["sku"]),
-        quantity=_number(cells["quantity"], locale),
-        unit_price_net=_number(cells["price"], locale),
-        line_net=_number(cells["amount"], locale),
+        quantity=numeric_cell("quantity"),
+        unit_price_net=numeric_cell("price"),
+        line_net=numeric_cell("amount"),
     )
 
 
+def _billed(line: InvoiceLine, columns: dict[str, float]) -> bool:
+    if "price" not in columns and "quantity" not in columns:
+        return line.line_net.value is not None
+    # Zero-quantity notes with no price or product code are not billable rows.
+    # Preserve them as unresolved evidence. A priced or coded zero stays a line.
+    if line.sku.value is None and line.unit_price_net.value is None:
+        return line.quantity.value not in (None, 0) and line.line_net.value is not None
+    return line.line_net.value is not None or line.quantity.value is not None
+
+
 def _tax(words: Row, locale: Locale | None) -> TaxLine:
-    percent = next((i for i, w in enumerate(words) if w.text.endswith("%")), None)
+    percent = next((i for i, w in enumerate(words) if "%" in w.text), None)
     rate = _number([], locale)
     if percent is not None:
         start = percent - 1 if words[percent].text == "%" else percent
         if start >= 0:
             span = words[start : percent + 1]
-            value = parse_number(_text(span).removesuffix("%").strip(), locale)
+            match = re.fullmatch(
+                r"(?:(?:zzgl\.?\s*)?(?:umsatzsteuer|mwst|vat)\.?\s*)?"
+                r"(\d+(?:[.,]\d+)?)\s*%(?:\s*(?:von|of|auf)\s*(?:eur|gbp|€|£)?)?",
+                _text(span),
+                re.IGNORECASE,
+            )
+            value = parse_number(match[1], locale) if match else None
             if value is not None:
                 rate = Reading[Number](original=value, evidence=tuple(span))
         # A printed tax base can appear before or after the percentage.
-        words = words[: max(0, start)] + words[percent + 1 :]
+        words = [
+            w
+            for w in words[: max(0, start)] + words[percent + 1 :]
+            if _key(w) not in {"von", "of", "auf"}
+        ]
     return TaxLine(
         rate_percent=rate,
         base_net=_number(words[:-1], locale),
         vat=_number(words[-1:], locale),
     )
+
+
+def _tax_summary(heading: Row, following: Row, locale: Locale | None) -> TaxLine | None:
+    """Read rate, taxable base and tax below a horizontal summary heading."""
+    keys = " ".join(_key(w) for w in heading)
+    if "total net total tax" not in keys and "rate goods value vat value" not in keys:
+        return None
+    percent = next((i for i, w in enumerate(following) if w.text.endswith("%")), None)
+    if percent is None or len(following) < percent + 3:
+        return None
+    start = percent - 1 if following[percent].text == "%" else percent
+    if start < 0:
+        return None
+    return _tax(following[start : percent + 3], locale)
+
+
+def _under(column: Evidence, row: Row) -> Row:
+    return [w for w in row if column.box.left <= (w.box.left + w.box.right) / 2 <= column.box.right]
+
+
+def _charge_band(row: Row, following: Row) -> dict[str, Row] | None:
+    """Freight may be below its heading while the net is printed to the right."""
+    keys = [_key(w) for w in row]
+    start = next(
+        (i for i in range(len(keys)) if keys[i : i + 3] == ["net", "sales", "total"]), None
+    )
+    if "carriage" not in keys or start is None:
+        return None
+    return {"carriage": _under(row[keys.index("carriage")], following), "net": row[start + 3 :]}
 
 
 def extract_invoice(words: Sequence[Evidence]) -> Invoice:
@@ -172,7 +329,10 @@ def extract_invoice(words: Sequence[Evidence]) -> Invoice:
             break
     header = _headers(head)
     date_words = header.get("date", [])
-    day = parse_date(_text(date_words), locale)
+    date_text = _text(date_words)
+    if locale == "de" and re.match(r"^[^\d,]+,\s*\d", date_text):
+        date_text = date_text.split(",", 1)[1].strip()
+    day = parse_date(date_text, locale)
     currency_words = header.get("currency", [])
     code = _text(currency_words).upper()
     currency = code if re.fullmatch("[A-Z]{3}", code) else None
@@ -182,17 +342,40 @@ def extract_invoice(words: Sequence[Evidence]) -> Invoice:
     unparsed: Row = []
     # A currency symbol on a line can contradict the header. Check before
     # normalization strips any symbols from the amount.
+    markers: dict[str, Row] = defaultdict(list)
     for word in words:
         for marker in re.findall(r"€|£|\bEUR\b|\bGBP\b", word.text):
             unit = {"€": "EUR", "£": "GBP"}.get(marker, marker)
+            markers[unit].append(word)
             if currency and unit != currency:
                 unparsed.append(word)
+    if not currency_words and len(markers) == 1:
+        currency, evidence = next(iter(markers.items()))
+        currency_words = evidence[:1]
     in_table = bool(columns)
-    for row in body:
+    for index, row in enumerate(body):
+        following = body[index + 1] if index + 1 < len(body) else []
+        if tax := _tax_summary(row, following, locale):
+            in_table = False
+            taxes.append(tax)
+            continue
+        if band := _charge_band(row, following):
+            in_table = False
+            if totals.keys() & band.keys():
+                unparsed.extend(row)
+            else:
+                totals.update(band)
+            # Other charge columns are outside the supported freight policy.
+            unparsed.extend(following)
+            continue
         labels = list(_labels(row, _TOTALS))
         if not labels:
             if in_table and columns:
-                lines.append(_line(row, columns, locale))
+                line = _line(row, columns, locale)
+                if _billed(line, columns):
+                    lines.append(line)
+                else:
+                    unparsed.extend(row)
             elif any(re.search(r"\d[.,]\d{2}$", w.text) for w in row):
                 unparsed.extend(row)
             continue
@@ -201,6 +384,8 @@ def extract_invoice(words: Sequence[Evidence]) -> Invoice:
             unparsed.extend(row)
             continue
         name, _, end = labels[0]
+        if name == "tax" and end < len(row) and _key(row[end]) in {"number", "no", "id", "code"}:
+            continue
         tail = []
         for word in row[end:]:
             if word.text.strip("()") not in {"EUR", "GBP", "€", "£", ":"}:
@@ -208,6 +393,8 @@ def extract_invoice(words: Sequence[Evidence]) -> Invoice:
         if not tail:
             unparsed.extend(row)
         if name == "tax":
+            if "%" in row[end - 1].text:
+                tail.insert(0, row[end - 1])
             taxes.append(_tax(tail, locale))
         elif name == "unsupported" or name in totals:
             unparsed.extend(row)
@@ -215,6 +402,8 @@ def extract_invoice(words: Sequence[Evidence]) -> Invoice:
             totals[name] = tail
 
     def amount(name: str) -> Reading[Number]:
+        if name == "carriage" and _text(totals.get(name, [])).casefold() in {"none", "free", "nil"}:
+            return Reading[Number](original=Decimal("0"), evidence=tuple(totals[name]))
         return _number(totals.get(name, []), locale)
 
     vat = amount("vat_total")

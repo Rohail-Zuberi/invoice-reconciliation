@@ -36,6 +36,7 @@ class PageInspection(Record):
     height: float
     words: tuple[Evidence, ...]
     ocr_reason: OcrReason | None
+    ocr_error: str | None = None
 
 
 def _check_input(data: bytes) -> None:

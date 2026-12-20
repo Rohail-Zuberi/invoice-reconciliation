@@ -30,6 +30,8 @@ button:disabled {opacity: .3; cursor: default;}
 .zoom button {font-size: 19px; line-height: 22px; width: 34px;}
 #scale {font-size: 13px; font-weight: 600; width: 55px; font-variant-numeric: tabular-nums;}
 #canvas {background: #e7edf2; padding: 18px; overflow: auto; flex: 1;}
+#route {background: #eef6fa; color: #355875; padding: 8px 20px; font-size: 13px;}
+#method {white-space: nowrap;}
 #paper {position: relative; margin: auto; background: white; box-shadow: 0 3px 14px #18354a20;}
 #image {display: block; width: 100%;}
 #targets button {position: absolute; padding: 0; border-radius: 2px;}

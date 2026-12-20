@@ -9,6 +9,9 @@ Locale = Literal["en", "de"]
 _MONTHS = (
     "january february march april may june july august september october november december"
 ).split()
+_GERMAN_MONTHS = (
+    "januar februar märz april mai juni juli august september oktober november dezember"
+).split()
 
 
 def parse_number(raw: str, locale: Locale | None = None) -> Decimal | None:
@@ -18,6 +21,9 @@ def parse_number(raw: str, locale: Locale | None = None) -> Decimal | None:
     such as 1,000 needs independent locale evidence.
     """
     text = raw.strip().replace("−", "-")
+    # Sterling amounts below £1 may be printed without a leading zero.
+    if re.fullmatch(r"£\s*\.\d\d", text) and locale != "de":
+        return Decimal(text[1:].strip())
     text = re.sub(r"^(?:EUR|GBP|€|£)\s*|\s*(?:EUR|GBP|€|£)$", "", text)
     if not re.fullmatch(r"[+-]?[0-9][0-9.,]{0,20}", text):
         return None
@@ -39,6 +45,8 @@ def parse_date(raw: str, locale: Locale | None = None) -> date | None:
     try:
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
             return date.fromisoformat(text)
+        if locale == "de" and (match := re.fullmatch(r"(\d{1,2})\.\s+([a-zä]+)\s+(\d{4})", text)):
+            return date(int(match[3]), _GERMAN_MONTHS.index(match[2]) + 1, int(match[1]))
         if match := re.fullmatch(r"(\d{1,2})\s+([a-z]+)\.?\s+(\d{4})", text):
             name = match[2]
             month = next((i for i, m in enumerate(_MONTHS, 1) if name in (m, m[:3])), 0)

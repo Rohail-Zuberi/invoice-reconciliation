@@ -173,3 +173,81 @@ def test_incomplete_and_bad_charge_rows_block_arithmetic():
     doc = extract_invoice(_grid(rows))
     assert doc.carriage_net.value is None
     assert {f.code for f in validate(doc)} == {"line_net", "subtotal", "unverified_field"}
+
+
+def test_horizontal_headings_wrapped_description_and_freight():
+    doc = extract_invoice(
+        _grid(
+            [
+                "Invoice No.|Invoice date|Payment due date",
+                "X7|27/03/2026|28/04/2026",
+                "Product|Description|Qty|Unit Price|Total",
+                "ZX|Paper|3|£5.00|£15.00",
+                "|Recycled",
+                "Carriage|Insurance|Net Sales Total|£17.50",
+                "£2.50|None",
+                "VAT Total £3.50",
+                "Rate|Goods Value|VAT Value",
+                "20%|£17.50|£3.50|Total £21.00",
+            ]
+        )
+    )
+    assert doc.invoice_number.value == "X7"
+    assert doc.invoice_date.value == date(2026, 3, 27)
+    assert doc.currency.value == "GBP"
+    (line,) = doc.lines
+    assert (line.sku.value, line.line_net.value) == ("ZX", 15)
+    assert doc.carriage_net.value == Decimal("2.50")
+    assert doc.net_total.value == Decimal("17.50")
+    assert doc.vat_breakdown[0].rate_percent.value == 20
+    assert doc.gross_total.value == 21
+
+
+def test_service_invoice_with_merged_ocr_labels_and_named_month():
+    words = _grid(
+        [
+            "Rechnung A-42",
+            "Köln, 7. März 2026",
+            "Position|Beschreibung|Gesamt",
+            "1|Beratung|100,00",
+            "Summe netto 100,00",
+            "TAX|19,00",
+            "GROSS|119,00",
+        ]
+    )
+    labels = {"TAX": "zzgl. Umsatzsteuer 19 %", "GROSS": "Brutto (EUR)"}
+    scan = [
+        w.model_copy(update={"text": labels.get(w.text, w.text), "method": "paddleocr"})
+        for w in words
+    ]
+    doc = extract_invoice(scan)
+    assert doc.invoice_date.value == date(2026, 3, 7)
+    assert doc.currency.value == "EUR"
+    assert len(doc.lines) == 1 and doc.lines[0].line_net.value == 100
+    assert doc.vat_breakdown[0].rate_percent.evidence[0].text == labels["TAX"]
+    assert doc.vat.value == 19 and doc.gross_total.value == 119
+
+
+def test_zero_note_without_price_does_not_hide_a_priced_zero():
+    doc = extract_invoice(
+        _grid(
+            [
+                "Quantity|Details|Unit price|Net",
+                "1|Sample|£.00|£.00",
+                "0|Collection||£.00",
+                "Total Net Amount £.00",
+            ]
+        )
+    )
+    assert len(doc.lines) == 1 and doc.lines[0].line_net.value == 0
+    assert any(w.text == "Collection" for w in doc.unparsed)
+    assert doc.net_total.value == 0
+    assert parse_number(".00") is None
+
+
+def test_bad_rate_and_conflicting_currency_are_not_repaired():
+    doc = extract_invoice(
+        _grid(["Invoice no. T7", "Net total £10.00", "VAT 1O9% €1.90", "Total £11.90"])
+    )
+    assert doc.vat_breakdown[0].rate_percent.value is None
+    assert doc.currency.value is None

@@ -4,7 +4,7 @@
 The other bills two extra keyboards (+€40) and reduces the price of 20 docking stations
 (−€40). Invoice Lens finds both changes and links each one to the printed value.
 
-This local Streamlit app compares English and German digital invoices with purchase orders.
+This local Streamlit app compares English and German PDFs and scans with purchase orders.
 It returns `match` or `review` with reasons. It has no payment, email or accounting integration.
 
 ## Try the demo
@@ -14,20 +14,29 @@ It returns `match` or `review` with reasons. It has no payment, email or account
    finding to highlight **88,00** and **52** in the PDF.
 3. Open **Line items** for the order and invoice values side by side. Select any
    invoice quantity or unit price to see its source. **Source text** searches the page.
-4. Switch to **INV-2603** to see a price increase. **RE-2604** shows the current
-   limit of the workflow. Its single image needs OCR, so the app requests review.
+4. Switch to **INV-2603** to see a price increase. For the image-only
+   **RE-2604**, wait for local OCR. Select the keyboard finding to highlight the
+   printed **52** and compare it with the order for **50**.
 
 ## Windows setup
 
-Use PowerShell in the project root and Python 3.12. Initial setup downloads packages.
-If the environment is already installed, go directly to the run command.
+Use PowerShell in the project root and Python 3.12. Initial setup downloads
+packages and model assets. The commands below include both CPU engines for the
+comparison. There is no API key or CUDA requirement.
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-win-py312.lock
-.\.venv\Scripts\python.exe -m pip install -e ".[ui,dev]"
+.\.venv\Scripts\python.exe -m pip install -e ".[ui,dev,ocr,benchmark]"
 .\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe .\scripts\setup_ocr.py --both
 ```
+
+If you already installed the digital milestone, stop Streamlit and rerun the
+two install commands, the dependency check and model setup. Setup verifies existing
+files in `models/` and downloads only missing or damaged assets. For a smaller
+demo installation use `pip install -e ".[ui,ocr]"` in a fresh environment and run
+`scripts/setup_ocr.py` without `--both`. That path omits the benchmark dependencies.
 
 **Without local documents**, run this self-contained test set. It includes a smaller
 German invoice with two offsetting discrepancies, freight in GBP, mixed VAT, redacted
@@ -59,48 +68,60 @@ and reasons. It loads labels only after processing all documents.
 | INV-2601 | Match | €0.00 | Exact |
 | RE-2602 | Review | €0.00 | Both offsetting discrepancies found |
 | INV-2603 | Review | +€13.50 | Mouse unit price €12.95 vs €12.50 |
-| RE-2604 | Review | Unknown | Pending OCR |
+| RE-2604 | Review | +€40.00 | Scanned keyboard quantity 52 vs 50 |
 
-**3 of 4 complete, zero false matches.** All 12 line items in the three digital cases
-matched the extraction references. The scanned case remains unsolved because the
-system cannot yet read its quantity. A review decision alone earns no credit for it.
+**4 of 4 complete, zero false matches.** All 16 line items matched the extraction
+references. A review decision alone earns no credit for a missed field or discrepancy.
 
-### Separate real-page check
+### Real invoice extraction
 
-The supplied downloader verified seven public source files and extracted 12 pages.
-The native-text baseline inspected and rendered each upright page at 300 dpi.
-None of these pages has an independently verified order.
+The [CPU benchmark](benchmarks/RESULTS.md) covers 12 public invoice pages from four
+suppliers. The parser was improved using these layouts. The numbers below measure
+development performance. New suppliers are needed to measure generalization.
 
-| Group | Rendered | No text | Garbled text | Substantial image content | Routed to OCR |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| English | 6 | 6 | 0 | 0 | 6 |
-| German | 6 | 3 | 1 | 2 | 6 |
-| Total | 12 | 9 | 1 | 2 | 12 |
+| Metric | PP-OCRv6 Medium | Tesseract 5 |
+| --- | ---: | ---: |
+| Correct line amount on the right row | 21/21 | 20/21 |
+| Correct net / VAT / gross totals | 12 / 12 / 12 | 11 / 11 / 10 |
+| Visible invoice numbers | 8/8 | 8/8 |
+| Hidden invoice numbers kept unknown | 4/4 | 4/4 |
+| Warm median seconds per page | 10.90 | 3.95 |
 
-All 12 required review. This measures routing and rendering only. Extraction accuracy
-on these four suppliers remains unmeasured. The first aggregate routing result is
-preserved in the ignored `real_invoices/local_results/` directory.
+**PaddleOCR is the default for scans.** Tesseract was faster and used less memory,
+but read a wrong gross amount and confused a letter in the synthetic order number
+with a digit. PaddleOCR left one ambiguous English date unknown. All 12 real pages
+required review because they lacked verified orders. The public demo uses synthetic
+files only.
 
 ## Reproduce the checks
 
-On Windows with Python 3.12.6 the full suite passed 66 tests. Supply the demo
+On Windows with Python 3.12.6 the full suite passed 81 tests. Supply the demo
 documents for integration tests and `evaluation/expected.json` for the synthetic evaluator.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m ruff check
 .\.venv\Scripts\python.exe -m ruff format --check
-.\.venv\Scripts\python.exe -m mypy src ui app.py benchmarks
+.\.venv\Scripts\python.exe -m mypy src ui app.py benchmarks scripts
 .\.venv\Scripts\python.exe .\benchmarks\evaluate.py
 ```
 
-The optional real-page check uses the supplied local `real_invoices/` starter.
-Only the downloader needs network access. Keep the PDFs, extracted text and crops local.
+The optional comparison requires the supplied local `real_invoices/` supplement
+and its reference files. Only the downloader needs network access after setup.
+Use a new run name each time. The collector saves full-page readings locally before
+the scorer opens any labels.
 
 ```powershell
 .\.venv\Scripts\python.exe .\real_invoices\fetch_invoices.py
 .\.venv\Scripts\python.exe .\benchmarks\evaluate.py --real-pages
+.\.venv\Scripts\python.exe -m benchmarks.compare_ocr --run experiment1
+.\.venv\Scripts\python.exe -m benchmarks.score_ocr --run experiment1
 ```
+
+Use `--reparse` with the scorer to try parser changes without repeating OCR.
+Run `benchmarks/evaluate.py --engine tesseract` for the alternative synthetic
+check. It returns a nonzero exit code on the known scan error. Keep source records,
+crops, model caches and the private `real_invoices/local_results/` files out of Git.
 
 ## How decisions work
 
@@ -108,6 +129,11 @@ Only the downloader needs network access. Keep the PDFs, extracted text and crop
   Evidence stores raw text, one-based page number and a box relative to the displayed
   page. In a rotation test, default text ordering turned **52** into **25**.
   Reading glyph direction from the text matrix fixed this and is regression-tested.
+- **OCR fallback.** A missing, sparse, damaged or image-heavy layer triggers an
+  isolated local CPU worker. It replaces that layer with evidence from the upright
+  page. Each word retains its displayed box and available recognition score.
+  Paddle scores apply to the recognized span. A high score cannot verify a price.
+  Missing assets, timeouts and unreadable scans keep the invoice in review.
 - **Independent extraction.** The parser groups words by position and locates columns
   using bilingual headings. It has no order input. Dates and amounts need sufficient
   context. An unreadable quantity stays unknown even if the order contains a plausible value.
@@ -128,8 +154,10 @@ The comparison currently supports single-page invoices with recognizable heading
 and aligned rows. Wrapped lines, complex discounts and unfamiliar tax layouts can
 require manual review. Text quality heuristics can reject pages with large logos
 or miss incomplete text. PDF inspection limits are 16 MiB, 50 pages and 24 million
-pixels per render. Correction history exists in the data model. Editing in the UI is pending.
+pixels per render. The app keeps the latest successful synthetic scan in server
+memory for the current browser session. Reopening it repeats the comparison
+against the current order file. A fresh session starts the CPU worker when needed.
 
-Next, compare PP-OCRv6 Medium and Tesseract 5 on the same 12 rendered pages.
-Measure amounts on the right rows, hidden-field handling, cold start, warm latency
-and memory before choosing a default. No OCR engine is required for this milestone.
+Next, add reviewer corrections and structured report export. The data model
+already separates original evidence from human corrections. The current UI is
+read-only.

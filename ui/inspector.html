@@ -9,6 +9,7 @@
         <button id="plus" aria-label="Zoom in">+</button>
       </div>
     </header>
+    <div id="route" hidden></div>
     <div id="canvas" tabindex="0" aria-label="Scrollable invoice preview">
       <div id="paper">
         <img id="image" alt="Rendered invoice page">
@@ -58,12 +59,12 @@
       <div class="scan-icon" aria-hidden="true">Aa</div>
       <h3 id="unavailable">Text recognition needed</h3>
       <p id="reason"></p>
-      <p id="ocrDetail">OCR hasn’t run. No values have been inferred from this page.</p>
+      <p id="ocrDetail"></p>
     </div>
     <footer id="selection" aria-live="polite">
       <div><small>Selected text</small><strong id="value"></strong></div>
       <div><small>Page</small><strong id="number"></strong></div>
-      <div><small>Source</small><strong>PDF text</strong></div>
+      <div><small>Source</small><strong id="method"></strong></div>
     </footer>
   </section>
 </div>
