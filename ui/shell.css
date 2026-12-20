@@ -1,0 +1,15 @@
+.stMainBlockContainer {max-width: 1540px; padding: 3.5rem 3.25vw 1.5rem;}
+.brand {display: flex; align-items: center; gap: .75rem; color: #162c40;}
+.lens-icon {position: relative; width: 40px; height: 40px; background: #075f58; border-radius: 11px;}
+.lens-icon::before, .lens-icon::after {content: ""; position: absolute;}
+.lens-icon::before {left: 9px; top: 8px; width: 18px; height: 18px; border: 3px solid white;
+                    border-radius: 50%; box-sizing: border-box;}
+.lens-icon::after {left: 22px; top: 26px; width: 11px; height: 3px; border-radius: 2px;
+                   background: #a3f2cf; transform: rotate(45deg);}
+.brand strong {font-size: 1.47rem; letter-spacing: -.05rem;}
+.brand span {border-left: 1px solid #cbd4dd; padding-left: 1rem; margin-left: .35rem;
+             font-size: .99rem; color: #51667b;}
+@media (max-width: 760px) {
+    .brand span {display: none;}
+    .stMainBlockContainer {padding-inline: 1rem;}
+}

@@ -1,0 +1,46 @@
+<div class="workspace">
+  <section class="preview" aria-label="Original document">
+    <header>
+      <h2>Original PDF</h2>
+      <small id="page"></small>
+      <div class="zoom">
+        <button id="minus" aria-label="Zoom out">−</button>
+        <button id="scale" aria-label="Reset zoom">100%</button>
+        <button id="plus" aria-label="Zoom in">+</button>
+      </div>
+    </header>
+    <div id="canvas" tabindex="0" aria-label="Scrollable invoice preview">
+      <div id="paper">
+        <img id="image" alt="Rendered invoice page">
+        <div id="targets" aria-hidden="true"></div>
+      </div>
+    </div>
+  </section>
+  <section class="evidence" aria-label="Source evidence">
+    <header>
+      <h2>Source evidence</h2>
+      <span class="badge" id="status"></span>
+    </header>
+    <div id="tools">
+      <div class="tabs">
+        <button id="figures" aria-pressed="true">Amounts</button>
+        <button id="all" aria-pressed="false">All text</button>
+        <small id="count"></small>
+      </div>
+      <input id="search" aria-label="Search this page" type="search" autocomplete="off"
+             placeholder="Search a word, SKU or amount">
+    </div>
+    <div id="results"></div>
+    <div id="empty" hidden>
+      <div class="scan-icon" aria-hidden="true">Aa</div>
+      <h3>Text recognition needed</h3>
+      <p id="reason"></p>
+      <p>OCR hasn’t run. No values have been inferred from this page.</p>
+    </div>
+    <footer id="selection" aria-live="polite">
+      <div><small>Selected text</small><strong id="value"></strong></div>
+      <div><small>Page</small><strong id="number"></strong></div>
+      <div><small>Source</small><strong>PDF text</strong></div>
+    </footer>
+  </section>
+</div>
