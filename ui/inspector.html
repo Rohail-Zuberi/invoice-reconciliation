@@ -16,26 +16,49 @@
       </div>
     </div>
   </section>
-  <section class="evidence" aria-label="Source evidence">
+  <section class="evidence" aria-label="Invoice and purchase order comparison">
     <header>
-      <h2>Source evidence</h2>
+      <h2>Reconciliation</h2>
       <span class="badge" id="status"></span>
     </header>
-    <div id="tools">
-      <div class="tabs">
-        <button id="figures" aria-pressed="true">Amounts</button>
-        <button id="all" aria-pressed="false">All text</button>
-        <small id="count"></small>
+    <nav id="views" aria-label="Review sections">
+      <button id="overview" aria-pressed="true">Overview</button>
+      <button id="lines" aria-pressed="false">Line items</button>
+      <button id="text" aria-pressed="false">Source text</button>
+    </nav>
+    <div id="summary" class="scroll">
+      <div class="metrics">
+        <div><small>Order net</small><strong id="orderNet"></strong></div>
+        <div><small>Invoice net</small><button id="invoiceNet"></button></div>
+        <div><small>Net difference</small><strong id="difference"></strong></div>
       </div>
-      <input id="search" aria-label="Search this page" type="search" autocomplete="off"
-             placeholder="Search a word, SKU or amount">
+      <div id="findings"></div>
+      <div id="fields"></div>
     </div>
-    <div id="results"></div>
+    <div id="comparison" class="scroll" hidden>
+      <table>
+        <thead><tr><th>SKU</th><th>Ordered</th><th>Invoiced</th><th>Net Δ</th></tr></thead>
+        <tbody id="items"></tbody>
+      </table>
+      <p class="hint">Select a quantity or price to locate it on the invoice. Each line contributes one net difference.</p>
+    </div>
+    <div id="transcript" hidden>
+      <div id="tools">
+        <div class="tabs">
+          <button id="figures" aria-pressed="true">Amounts</button>
+          <button id="all" aria-pressed="false">All text</button>
+          <small id="count"></small>
+        </div>
+        <input id="search" aria-label="Search this page" type="search" autocomplete="off"
+               placeholder="Search a word, SKU or amount">
+      </div>
+      <div id="results"></div>
+    </div>
     <div id="empty" hidden>
       <div class="scan-icon" aria-hidden="true">Aa</div>
-      <h3>Text recognition needed</h3>
+      <h3 id="unavailable">Text recognition needed</h3>
       <p id="reason"></p>
-      <p>OCR hasn’t run. No values have been inferred from this page.</p>
+      <p id="ocrDetail">OCR hasn’t run. No values have been inferred from this page.</p>
     </div>
     <footer id="selection" aria-live="polite">
       <div><small>Selected text</small><strong id="value"></strong></div>

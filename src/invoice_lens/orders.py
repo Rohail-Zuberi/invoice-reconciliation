@@ -26,7 +26,7 @@ def read_orders(source: TextIO) -> tuple[PurchaseOrder, ...]:
             if identities.setdefault(po, (supplier, currency)) != (supplier, currency):
                 raise ValueError("Inconsistent supplier or currency for order")
             for name in ("quantity", "unit_price_net"):
-                if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", row[name]):
+                if not re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,4})?", row[name]):
                     raise ValueError("Expected an unsigned decimal string")
             # Keep repeated SKUs visible so reconciliation can flag them later.
             orders.setdefault(po, []).append(OrderLine.model_validate(row))

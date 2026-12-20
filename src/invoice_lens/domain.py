@@ -126,11 +126,13 @@ class Invoice(Record):
     supplier_id: Reading[Identifier]
     currency: Reading[Currency]
     lines: tuple[InvoiceLine, ...]
+    subtotal_net: Reading[Number] | None = None
     carriage_net: Reading[Number]
     net_total: Reading[Number]
     vat_breakdown: tuple[TaxLine, ...]
     vat: Reading[Number]
     gross_total: Reading[Number]
+    unparsed: tuple[Evidence, ...] = ()
 
 
 class OrderLine(Record):
@@ -146,3 +148,37 @@ class PurchaseOrder(Record):
     supplier_id: Identifier
     currency: Currency
     lines: tuple[OrderLine, ...] = Field(min_length=1)
+
+
+class Finding(Record):
+    kind: Literal["evidence", "order", "discrepancy", "arithmetic", "unsupported"]
+    code: str
+    message: str
+    sku: str | None = None
+    expected: Decimal | str | None = None
+    observed: Decimal | str | None = None
+    evidence: tuple[Evidence, ...] = ()
+
+
+class Comparison(Record):
+    """One signed difference per unambiguous product, regardless of finding count."""
+
+    sku: str
+    ordered: OrderLine
+    invoiced: InvoiceLine
+    line_delta_net: Number | None
+
+
+class Review(Record):
+    invoice: Invoice | None = None
+    order: PurchaseOrder | None = None
+    comparisons: tuple[Comparison, ...] = ()
+    findings: tuple[Finding, ...]
+    order_net: Number | None = None
+    invoice_minus_po_net: Number | None = None
+
+    @property
+    def status(self) -> Literal["match", "review"]:
+        if self.findings or not self.comparisons or self.invoice_minus_po_net != 0:
+            return "review"
+        return "match"

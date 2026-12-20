@@ -29,8 +29,19 @@ def test_switching_invoices_replaces_preview_and_clears_previous_evidence() -> N
         payload = json.loads(component.proto.json)
         assert payload["image"] and payload["image"] != previous
         previous = payload["image"]
+        report = payload["review"]
         if name == "RE-2604.pdf":
             assert payload["reason"] and payload["rows"] == []
+            assert report == {"status": "review", "reason": "OCR required"}
         else:
             assert payload["reason"] is None
             assert Path(name).stem in {w["text"] for row in payload["rows"] for w in row}
+            assert report["status"] == ("match" if name == "INV-2601.pdf" else "review")
+            assert len(report["lines"]) == 4
+        if name == "RE-2602.pdf":
+            words = [w for row in payload["rows"] for w in row]
+            assert report["difference"] == "€0.00"
+            assert [
+                (card["sku"], words[card["source"][0]]["text"], card["delta"])
+                for card in report["findings"]
+            ] == [("DS-220", "88,00", "−€40.00"), ("KB-100", "52", "+€40.00")]

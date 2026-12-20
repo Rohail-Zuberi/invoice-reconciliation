@@ -1,6 +1,7 @@
-"""Local Streamlit interface for the document inspection milestone."""
+"""Local synthetic invoice review workspace."""
 
 from base64 import b64encode
+from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 
@@ -8,6 +9,9 @@ import streamlit as st
 
 from invoice_lens.documents import DocumentError, inspect_pdf, render_page
 from invoice_lens.layout import text_rows
+from invoice_lens.orders import read_orders
+from invoice_lens.reconciliation import review_document
+from ui.presenter import present
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "ui"
@@ -20,7 +24,7 @@ REASONS = {
     "invalid_text": "The text layer could not be read.",
 }
 
-st.set_page_config(page_title="Invoice Lens · Document inspector", layout="wide")
+st.set_page_config(page_title="Invoice Lens · Invoice review", layout="wide")
 st.html(ASSETS / "shell.css")
 title, picker = st.columns([3, 1], vertical_alignment="center")
 with title:
@@ -46,6 +50,16 @@ except (OSError, DocumentError):
     st.error("Unable to open the selected PDF. Check its size, format and permissions.")
     st.stop()
 
+try:
+    with (ROOT / "data" / "purchase_orders.csv").open(encoding="utf-8-sig", newline="") as stream:
+        orders = read_orders(stream)
+except (OSError, ValueError):
+    orders = ()
+    st.warning("The order file is unavailable or invalid. No invoice can be matched.")
+
+review = review_document(pages, orders, required_rate=Decimal("19"))
+rows = text_rows(page.words)
+
 # Component sources are fixed local assets. Document text is passed as data only.
 inspector = st.components.v2.component(
     "source_inspector",
@@ -60,7 +74,8 @@ inspector(
         "page": number,
         "pages": len(pages),
         "rotation": page.rotation,
-        "rows": [[word.model_dump() for word in row] for row in text_rows(page.words)],
+        "rows": [[word.model_dump() for word in row] for row in rows],
+        "review": present(review, rows),
         "reason": REASONS[page.ocr_reason] if page.ocr_reason else None,
     },
 )
