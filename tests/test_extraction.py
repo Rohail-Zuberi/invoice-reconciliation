@@ -251,3 +251,21 @@ def test_bad_rate_and_conflicting_currency_are_not_repaired():
     )
     assert doc.vat_breakdown[0].rate_percent.value is None
     assert doc.currency.value is None
+
+
+def test_overlapping_date_value_can_escape_an_unrelated_address_row():
+    def word(text, x, y):
+        return Evidence(
+            page=1,
+            text=text,
+            method="tesseract",
+            box=Box(left=x, right=x + 0.12, top=y, bottom=y + 0.02),
+        )
+
+    address = word("Address", 0.05, 0.10)
+    date_value = word("14.10.2026", 0.80, 0.109)
+    label = word("Rechnungsdatum", 0.56, 0.112)
+    assert extract_invoice([address, date_value, label]).invoice_date.value == date(2026, 10, 14)
+    assert (
+        extract_invoice([address, word("14.10.2026", 0.8, 0.07), label]).invoice_date.value is None
+    )

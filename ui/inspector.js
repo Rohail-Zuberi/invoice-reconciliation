@@ -1,8 +1,21 @@
 // Only static application code runs here. PDF strings enter the DOM as plain text.
-export default function render({ parentElement, data }) {
+export default function render({ parentElement, data, setTriggerValue }) {
   const get = id => parentElement.querySelector("#" + id);
   const words = data.rows.flat();
   const review = data.review;
+  const report = JSON.parse(data.report);
+  const options = data.editor?.options || [];
+  get("export").disabled = false;
+  get("export").onclick = () => {
+    const url = URL.createObjectURL(new Blob([data.report], { type: "application/json" }));
+    const download = document.createElement("a");
+    download.href = url;
+    download.download = "invoice-review-" + report.generated_at.replace(/[^0-9]/g, "") + ".json";
+    parentElement.append(download);
+    download.click();
+    download.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const indices = new Map(words.map((word, i) => [word, String(i)]));
   const targets = get("targets");
   const paper = get("paper");
@@ -70,6 +83,7 @@ export default function render({ parentElement, data }) {
     get("method").title = word.method === "pdf" ? "Embedded PDF text" :
       (word.method === "paddleocr" ? "Text span" : "Word") + " recognition score. Check the printed value.";
     get("value").textContent = refs.map(i => words[i].text).join(" ");
+    get("correct").hidden = !get("editor").hidden || !optionFor(word);
     for (const button of parentElement.querySelectorAll("[data-index]")) {
       const active = refs.includes(Number(button.dataset.index));
       button.classList.toggle("active", active);
@@ -77,12 +91,17 @@ export default function render({ parentElement, data }) {
     }
   }
 
-  const panels = { overview: "summary", lines: "comparison", text: "transcript" };
+  const panels = { overview: "summary", lines: "comparison", text: "transcript", edits: "editor" };
   function show(view) {
     for (const [name, panel] of Object.entries(panels)) {
       get(name).setAttribute("aria-pressed", String(view === name));
       get(panel).hidden = view !== name;
     }
+    if (view === "edits") {
+      editField(optionFor(selected) || options[0]);
+      get("editor").scrollTop = 0;
+    }
+    get("correct").hidden = view === "edits" || !optionFor(selected);
   }
   for (const name of Object.keys(panels)) get(name).onclick = () => show(name);
 
@@ -99,6 +118,103 @@ export default function render({ parentElement, data }) {
     button.dataset.index = String(refs[0]);
     button.title = "Show on invoice";
     button.onclick = () => { highlight(words[refs[0]], refs); centerWord(); };
+  }
+
+  const field = get("field");
+  const replacement = get("replacement");
+  const note = get("note");
+  const rawText = option => option.source.map(i => words[i].text).join(" ");
+  const optionFor = word => options.find(o => o.source.includes(Number(indices.get(word))));
+  const fieldByPath = path => options.find(o => o.path === path);
+  const changes = report.changes;
+
+  function editField(option) {
+    if (!option) return;
+    field.value = option.path;
+    get("raw").textContent = rawText(option);
+    get("current").textContent = option.value ?? "Unknown";
+    replacement.placeholder = {
+      date: "YYYY-MM-DD", amount: "Amount without a currency symbol",
+      quantity: "Quantity on the invoice", rate: "Percentage", currency: "Three-letter code",
+      identifier: "Identifier as printed", price: "Price without a currency symbol"
+    }[option.kind];
+    replacement.value = note.value = "";
+    get("error").hidden = true;
+    get("restore").hidden = !option.changed;
+    highlight(words[option.source[0]], option.source);
+    centerWord();
+  }
+
+  function submit(action) {
+    if (get("save").disabled || !fieldByPath(field.value)) return;
+    get("save").disabled = get("restore").disabled = get("export").disabled = true;
+    get("save").textContent = "Rechecking…";
+    setTriggerValue("edit", {
+      revision: data.editor.revision, field: field.value, action,
+      value: action === "correct" ? replacement.value : "",
+      reason: action === "correct" ? note.value : ""
+    });
+  }
+
+  function drawEditor() {
+    field.replaceChildren();
+    for (const item of options) {
+      const row = item.path.startsWith("lines.") ? review.lines[Number(item.path.split(".")[1])] : null;
+      const label = item.label + (row ? " · " + row.sku : "") + (item.changed ? " (edited)" : "");
+      add(field, "option", label).value = item.path;
+    }
+    get("edits").hidden = !options.length;
+    get("edits").textContent = changes.length ? "Corrections (" + changes.length + ")" : "Corrections";
+    get("correct").onclick = () => show("edits");
+    field.onchange = () => editField(fieldByPath(field.value));
+    get("save").textContent = "Apply and recheck";
+    get("save").disabled = get("restore").disabled = false;
+    get("correctForm").onsubmit = event => {
+      event.preventDefault();
+      submit("correct");
+    };
+    get("restore").onclick = () => submit("restore");
+    const history = get("history");
+    history.replaceChildren();
+    get("rechecked").hidden = !changes.length;
+    get("seeHistory").hidden = !changes.length;
+    get("seeHistory").onclick = () => { get("editor").scrollTop = get("editor").scrollHeight; };
+    if (!changes.length) return;
+    const describe = change => {
+      const item = fieldByPath(change.field);
+      const before = change.previous ?? (item && rawText(item)) ?? "Unknown";
+      return report.fields[change.field].label + " · " + before + " → " + (change.value ?? "Unknown");
+    };
+    const recent = changes.at(-1);
+    get("rechecked").textContent = "Rechecked · " + describe(recent);
+    get("rechecked").onclick = () => {
+      show("edits");
+      editField(fieldByPath(recent.field));
+    };
+    add(history, "h3", "Correction history");
+    for (const change of changes.slice().reverse()) {
+      const entry = add(history, "button", "", "change");
+      add(entry, "strong", describe(change));
+      add(entry, "span", change.reason);
+      add(entry, "small", new Date(change.at).toLocaleString());
+      entry.onclick = () => {
+        editField(fieldByPath(change.field));
+        get("editor").scrollTop = 0;
+      };
+    }
+    const original = data.editor.initialFindings;
+    add(history, "h3", "Before corrections · " + (report.initial.status === "match" ? "Match" : "Review required"));
+    for (const issue of original) {
+      const entry = add(history, "button", "", "originalIssue");
+      add(entry, "strong", [issue.sku, issue.title, issue.delta].filter(Boolean).join(" · "));
+      if (issue.observed != null) add(entry, "span", "Original value " + issue.observed);
+      const option = optionFor(words[issue.source[0]]);
+      if (option) {
+        entry.onclick = () => { editField(option); get("editor").scrollTop = 0; };
+      } else {
+        link(entry, issue.source);
+      }
+    }
   }
 
   function drawReview() {
@@ -192,6 +308,8 @@ export default function render({ parentElement, data }) {
 
   targets.replaceChildren();
   if (blocked) return;
+  show("overview");
+  drawEditor();
   drawReview();
   words.forEach((word, index) => {
     const b = word.box;
@@ -223,6 +341,17 @@ export default function render({ parentElement, data }) {
   get("figures").onclick = () => { figures = true; search.value = ""; listRows(); };
   get("all").onclick = () => { figures = false; search.value = ""; listRows(); };
   listRows();
+  if (data.editor.error) {
+    const draft = data.editor.draft;
+    show("edits");
+    if (draft) {
+      editField(fieldByPath(draft.field));
+      replacement.value = draft.value;
+      note.value = draft.reason;
+    }
+    get("error").textContent = data.editor.error;
+    get("error").hidden = false;
+  }
   if (initial !== undefined) {
     if (get("image").complete) centerWord();
     else get("image").onload = () => centerWord();

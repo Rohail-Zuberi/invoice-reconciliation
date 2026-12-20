@@ -189,9 +189,25 @@ def _headers(rows: list[Row]) -> dict[str, Row]:
                     )
         if re.fullmatch(r"[^\d,]+,\s*\d{1,2}\.\s+[A-Za-zäÄ]+\s+\d{4}", _text(row)):
             date_lines.append(row)
-        for i, (name, _, end) in enumerate(labels):
+        for i, (name, start, end) in enumerate(labels):
             stop = labels[i + 1][1] if i + 1 < len(labels) else len(row)
             values = [w for w in row[end:stop] if w.text != ":"]
+            if name == "date" and not values:
+                # An unrelated address at the left margin may pull the value
+                # into an adjacent row. Require overlap with the actual label.
+                label = row[start].box
+                nearby = [
+                    w
+                    for other in rows[max(0, index - 1) : index + 2]
+                    if other is not row
+                    for w in other
+                    if w.box.left > row[end - 1].box.right
+                    and min(label.bottom, w.box.bottom) - max(label.top, w.box.top)
+                    >= 0.5 * min(label.bottom - label.top, w.box.bottom - w.box.top)
+                    and re.fullmatch(r"\d{1,2}[./-]\d{1,2}[./-]\d{4}", w.text)
+                ]
+                if len(nearby) == 1:
+                    values = nearby
             if (
                 name == "date"
                 and len(values) > 1
@@ -315,6 +331,19 @@ def _charge_band(row: Row, following: Row) -> dict[str, Row] | None:
     return {"carriage": _under(row[keys.index("carriage")], following), "net": row[start + 3 :]}
 
 
+def vat_from_breakdown(taxes: Sequence[TaxLine]) -> Reading[Number]:
+    """Without a separate printed total, require every tax amount before adding."""
+    if len(taxes) == 1:
+        return taxes[0].vat
+    amounts = [t.vat.value for t in taxes if t.vat.value is not None]
+    if not amounts or len(amounts) != len(taxes):
+        return Reading[Number](original=None, unknown_reason="missing")
+    return Reading[Number](
+        original=sum(amounts, Decimal("0")),
+        derived_from=tuple(f"vat_breakdown.{i}.vat" for i in range(len(taxes))),
+    )
+
+
 def extract_invoice(words: Sequence[Evidence]) -> Invoice:
     """Parse one page. The caller handles unreadable pages and document boundaries."""
     if len({word.page for word in words}) > 1:
@@ -406,16 +435,7 @@ def extract_invoice(words: Sequence[Evidence]) -> Invoice:
             return Reading[Number](original=Decimal("0"), evidence=tuple(totals[name]))
         return _number(totals.get(name, []), locale)
 
-    vat = amount("vat_total")
-    if "vat_total" not in totals:
-        amounts = [t.vat.value for t in taxes if t.vat.value is not None]
-        if len(taxes) == 1:
-            vat = taxes[0].vat
-        elif amounts and len(amounts) == len(taxes):
-            vat = Reading[Number](
-                original=sum(amounts, Decimal("0")),
-                derived_from=tuple(f"vat_breakdown.{i}.vat" for i in range(len(taxes))),
-            )
+    vat = amount("vat_total") if "vat_total" in totals else vat_from_breakdown(taxes)
     separate_subtotal = "subtotal" in totals and ("net" in totals or "carriage" in totals)
     return Invoice(
         invoice_number=_identifier(header.get("number", [])),

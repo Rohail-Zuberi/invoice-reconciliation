@@ -5,7 +5,8 @@ The other bills two extra keyboards (+€40) and reduces the price of 20 docking
 (−€40). Invoice Lens finds both changes and links each one to the printed value.
 
 This local Streamlit app compares English and German PDFs and scans with purchase orders.
-It returns `match` or `review` with reasons. It has no payment, email or accounting integration.
+It returns `match` or `review` with reasons. Reviewers can correct a transcription,
+rerun every check and export a JSON record. There is no payment, email or accounting integration.
 
 ## Try the demo
 
@@ -17,6 +18,46 @@ It returns `match` or `review` with reasons. It has no payment, email or account
 4. Switch to **INV-2603** to see a price increase. For the image-only
    **RE-2604**, wait for local OCR. Select the keyboard finding to highlight the
    printed **52** and compare it with the order for **50**.
+
+### Correct an OCR error
+
+On the same scan, switch **Scan engine** to **Tesseract**. On the tested Windows
+setup, the engine reads the letter O in the order number as a zero. The order
+lookup fails. This reading comes from live inference and can vary by installation.
+
+1. Select the finding and compare the highlighted identifier with the PDF. If
+   the error is present, choose **Correct** and enter the printed `PO-2026-041`.
+2. Give the reason and choose **Apply and recheck**. The order lookup succeeds.
+   The extra two keyboards still require review, with a net difference of **+€40.00**.
+3. Select the rechecked field or open **Corrections**. **View history** shows the
+   old and new values, reason, time and original findings. **Restore original**
+   reverses a field and adds a history entry.
+4. Choose **Export JSON** to download the current review before leaving the session.
+
+Corrections are scoped to a document and extraction method in the current Streamlit
+session. Switching OCR engines keeps their reviews separate. A new session or
+changed source starts a fresh review. The inspector accepts visible invoice fields
+only. Hidden fields, missing evidence, derived totals and purchase order data cannot
+be edited. Use YYYY-MM-DD for dates and enter prices without currency symbols.
+Both comma and point decimals are supported. Ambiguous values such as `1,000`
+require explicit entry as `1000` or `1.00`, depending on the printed amount.
+
+### Export format
+
+The [versioned report](src/invoice_lens/report.py) contains field readings and
+source boxes, the matched order when available, the chronological corrections,
+and decisions before and after review. Monetary values are decimal strings.
+Unknown values are JSON null. Field paths such as `lines.0.quantity` follow the
+printed row order, so a SKU correction cannot move edits to another line.
+The report excludes the PDF and full transcript. It still includes selected
+source text, order data and review notes. Keep downloads private.
+
+Validate a downloaded report with the package from PowerShell. Substitute your
+download path for the example below.
+
+```powershell
+.\.venv\Scripts\python.exe -c "from pathlib import Path; from invoice_lens.report import ReviewReport; r = ReviewReport.model_validate_json(Path('reports/review.json').read_bytes()); print(r.current.status, len(r.changes))"
+```
 
 ## Windows setup
 
@@ -36,7 +77,8 @@ If you already installed the digital milestone, stop Streamlit and rerun the
 two install commands, the dependency check and model setup. Setup verifies existing
 files in `models/` and downloads only missing or damaged assets. For a smaller
 demo installation use `pip install -e ".[ui,ocr]"` in a fresh environment and run
-`scripts/setup_ocr.py` without `--both`. That path omits the benchmark dependencies.
+`scripts/setup_ocr.py` without `--both`. The Tesseract walkthrough requires the
+full setup above.
 
 **Without local documents**, run this self-contained test set. It includes a smaller
 German invoice with two offsetting discrepancies, freight in GBP, mixed VAT, redacted
@@ -95,7 +137,7 @@ files only.
 
 ## Reproduce the checks
 
-On Windows with Python 3.12.6 the full suite passed 81 tests. Supply the demo
+On Windows with Python 3.12.6 the full suite passed 120 tests. Supply the demo
 documents for integration tests and `evaluation/expected.json` for the synthetic evaluator.
 
 ```powershell
@@ -147,17 +189,17 @@ crops, model caches and the private `real_invoices/local_results/` files out of 
 - **Presentation.** The Python package owns the decisions. Streamlit serves the
   preview and a local component links findings to evidence. Neither evaluation
   folder is an application input.
+- **Review.** Each accepted change creates a new revision. The application rejects
+  stale submissions and reruns the same validation, order lookup and comparison.
+  Printed amounts remain independent of calculated values, including VAT totals.
 
-## Limits and next step
+## Limits
 
 The comparison currently supports single-page invoices with recognizable headings
 and aligned rows. Wrapped lines, complex discounts and unfamiliar tax layouts can
 require manual review. Text quality heuristics can reject pages with large logos
 or miss incomplete text. PDF inspection limits are 16 MiB, 50 pages and 24 million
-pixels per render. The app keeps the latest successful synthetic scan in server
-memory for the current browser session. Reopening it repeats the comparison
-against the current order file. A fresh session starts the CPU worker when needed.
-
-Next, add reviewer corrections and structured report export. The data model
-already separates original evidence from human corrections. The current UI is
-read-only.
+pixels per render. The app keeps the latest scan per engine in session memory
+and repeats comparison against the current order file. A human must verify any
+correction against the document. The demo has no persistent reviewer database,
+user authentication or approval workflow.

@@ -40,6 +40,12 @@ button:disabled {opacity: .3; cursor: default;}
 .badge {font-size: 12px; font-weight: 600; background: #def5ed; color: #075e53;
         border-radius: 20px; padding: 4px 11px;}
 .badge.pending {color: #875000; background: #fff1d2;}
+#export, #correct, #restore {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 7px 10px; font-size: 13px; font-weight: 600; white-space: nowrap;
+  color: #075e53; background: white; border: 1px solid #c7d9da; border-radius: 7px;
+}
+#export:hover, #correct:hover, #restore:hover {background: #ebf7f5; border-color: #107970;}
 #views {display: flex; padding: 0 20px; gap: 20px; border-bottom: 1px solid #e1e7ed;}
 #views button {color: #536981; font-size: 14px; font-weight: 600; padding: 12px 1px;
                border-radius: 0; border-bottom: 3px solid transparent;}
@@ -47,6 +53,30 @@ button:disabled {opacity: .3; cursor: default;}
 .scroll, #transcript {flex: 1; min-height: 0;}
 #transcript {display: flex; flex-direction: column;}
 .scroll {padding: 20px 22px; overflow: auto; font-variant-numeric: tabular-nums;}
+#editor h3 {margin: 0 0 5px; font-size: 16px; font-weight: 650;}
+.editTitle {display: flex; align-items: baseline; justify-content: space-between;}
+#seeHistory {font-size: 13px; font-weight: 600; color: #075e53;}
+.help {font-size: 13px; color: #52687d; margin: 4px 0 14px;}
+#correctForm label {display: block; font-size: 13px; font-weight: 600; margin: 11px 0 5px;}
+#field {width: 100%; padding: 9px 10px; font: inherit; color: #162c40; background: white;
+        border: 1px solid #cfdae3; border-radius: 7px;}
+#field:focus-visible {outline: 2px solid #107970;}
+.readings {display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 12px;
+           background: #f3f7fa; border-radius: 8px; margin-top: 12px;}
+.readings strong {display: block; overflow-wrap: anywhere; font-weight: 600;}
+.actions {display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 10px;}
+#save {background: #07695e; color: white; padding: 10px 16px; border-radius: 7px;
+       font-size: 14px; font-weight: 600;}
+#save:hover {background: #06584e;}
+#error {color: #93311b; font-size: 14px; margin-top: 10px;}
+#rechecked {width: 100%; color: #075e53; background: #e8f7f1; padding: 10px 14px;
+            text-align: left; font-size: 14px; margin-top: 14px; overflow-wrap: anywhere;}
+#rechecked:hover {text-decoration: underline;}
+#history h3 {margin-top: 18px; font-size: 14px;}
+.change, .originalIssue {display: block; color: #415a70; background: #f6f9fc; text-align: left;
+          margin: 8px 0; width: 100%; padding: 10px 14px; font-size: 14px; overflow-wrap: anywhere;}
+.change strong, .originalIssue strong {font-weight: 600; display: block; color: #203d53;}
+.change small {font-size: 12px; display: block; margin-top: 5px;}
 .scroll button:disabled {opacity: 1;}
 .metrics, #fields {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;}
 .metrics strong, #invoiceNet {display: block; font-size: clamp(17px, 1.65vw, 23px);
@@ -94,10 +124,11 @@ input::placeholder {color: #617589;}
 .row .amount {min-width: 9ch; text-align: right;}
 .row button:hover {background: #e2f5ee;}
 .row button.active {color: white; background: #06695f;}
-footer {padding: 16px 22px; border-top: 1px solid #dae4ed; background: #f9fbfd; gap: 30px;}
+footer {padding: 16px 22px; border-top: 1px solid #dae4ed; background: #f9fbfd; gap: 18px;}
 footer div:first-child {margin-right: auto; min-width: 0;}
 footer strong {display: block; margin-top: 2px; font-size: 15px; font-weight: 600;}
-#value {color: #06695f; font: 600 18px Consolas, monospace; overflow-wrap: anywhere;}
+#value {color: #06695f; font: 600 18px Consolas, monospace; overflow-wrap: anywhere;
+        max-height: 60px; overflow: auto;}
 #empty {max-width: 330px; text-align: center; margin: auto; padding: 30px 12px;}
 .scan-icon {display: inline-block; font-weight: 600; color: #875000; border: 2px dashed #dda957;
             border-radius: 8px; padding: 9px 12px;}
@@ -113,6 +144,15 @@ footer strong {display: block; margin-top: 2px; font-size: 15px; font-weight: 60
   .tabs {margin-bottom: 9px;}
   footer {padding-block: 10px;}
 }
+@media (max-width: 1100px) {
+  .pageNumber, #export svg {display: none;}
+  .evidence header {gap: 6px; padding: 0 12px;}
+  .evidence h2 {font-size: 15px;}
+  .badge {padding: 4px 7px;}
+  #views {gap: 10px; padding: 0 12px; justify-content: space-between;}
+  #views button {font-size: 13px;}
+  footer {gap: 12px; padding-inline: 12px;}
+}
 @media (max-width: 840px) {
   #views {gap: 12px; padding: 0 10px;}
   #views button {font-size: 13px;}
@@ -126,4 +166,12 @@ footer strong {display: block; margin-top: 2px; font-size: 15px; font-weight: 60
   #page {display: none;}
   #canvas {padding: 8px;}
   footer {gap: 15px;}
+}
+@media (max-width: 430px) {
+  #views {gap: 5px; flex-wrap: wrap;}
+  #views button {font-size: 12px;}
+  .evidence header {flex-wrap: wrap; padding-block: 8px;}
+  #export, #correct {font-size: 12px; padding-inline: 7px;}
+  footer {gap: 8px;}
+  #method {font-size: 13px;}
 }

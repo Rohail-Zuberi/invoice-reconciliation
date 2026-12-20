@@ -21,11 +21,18 @@
     <header>
       <h2>Reconciliation</h2>
       <span class="badge" id="status"></span>
+      <button id="export" title="Download the current review and correction history as JSON">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+        </svg>Export JSON
+      </button>
     </header>
     <nav id="views" aria-label="Review sections">
       <button id="overview" aria-pressed="true">Overview</button>
       <button id="lines" aria-pressed="false">Line items</button>
       <button id="text" aria-pressed="false">Source text</button>
+      <button id="edits" aria-pressed="false">Corrections</button>
     </nav>
     <div id="summary" class="scroll">
       <div class="metrics">
@@ -33,6 +40,7 @@
         <div><small>Invoice net</small><button id="invoiceNet"></button></div>
         <div><small>Net difference</small><strong id="difference"></strong></div>
       </div>
+      <button id="rechecked" hidden></button>
       <div id="findings"></div>
       <div id="fields"></div>
     </div>
@@ -55,6 +63,33 @@
       </div>
       <div id="results"></div>
     </div>
+    <div id="editor" class="scroll" hidden>
+      <div class="editTitle">
+        <h3>Correct a reading</h3>
+        <button type="button" id="seeHistory" hidden>View history ↓</button>
+      </div>
+      <p class="help">Enter what the PDF shows. Order values stay unchanged.</p>
+      <form id="correctForm" autocomplete="off">
+        <label for="field">Invoice field</label>
+        <select id="field"></select>
+        <div class="readings">
+          <div><small>Original text</small><strong id="raw"></strong></div>
+          <div><small>Current value</small><strong id="current"></strong></div>
+        </div>
+        <label for="replacement">Corrected value</label>
+        <input id="replacement" type="text" maxlength="100" required spellcheck="false">
+        <label for="note">Reason</label>
+        <input id="note" type="text" maxlength="240" required
+               placeholder="Describe the reading error" spellcheck="false">
+        <div id="error" role="alert" hidden></div>
+        <div class="actions">
+          <button type="submit" id="save">Apply and recheck</button>
+          <button type="button" id="restore" hidden>Restore original</button>
+        </div>
+      </form>
+      <div id="history"></div>
+      <p class="help">Changes stay in this session. Export JSON to keep a copy.</p>
+    </div>
     <div id="empty" hidden>
       <div class="scan-icon" aria-hidden="true">Aa</div>
       <h3 id="unavailable">Text recognition needed</h3>
@@ -63,8 +98,9 @@
     </div>
     <footer id="selection" aria-live="polite">
       <div><small>Selected text</small><strong id="value"></strong></div>
-      <div><small>Page</small><strong id="number"></strong></div>
+      <div class="pageNumber"><small>Page</small><strong id="number"></strong></div>
       <div><small>Source</small><strong id="method"></strong></div>
+      <button id="correct" hidden>Correct</button>
     </footer>
   </section>
 </div>

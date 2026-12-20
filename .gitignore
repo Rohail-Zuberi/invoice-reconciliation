@@ -21,6 +21,7 @@ dist/
 *.db-*
 artifacts/
 reports/
+invoice-review-*.json
 crops/
 screenshots/
 local_pdfs/

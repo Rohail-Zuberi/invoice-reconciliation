@@ -3,7 +3,59 @@
 from decimal import Decimal
 from typing import Any
 
+from pydantic import ValidationError
+
 from invoice_lens.domain import Evidence, Review
+from invoice_lens.report import ReviewReport
+from invoice_lens.reviewer import EditRequest, ReviewSession, fields
+
+
+def editor_data(
+    state: ReviewSession | None,
+    initial: Review,
+    report: ReviewReport,
+    rows: list[list[Evidence]],
+    error: str | None,
+    draft: object = None,
+) -> dict[str, Any] | None:
+    if not state:
+        return None
+    words = [word for row in rows for word in row]
+    indices = {word: i for i, word in enumerate(words)}
+    options = []
+    for field in fields(state.invoice):
+        if not field.editable:
+            continue
+        record = report.fields[field.path]
+        source = [indices[w] for w in record.evidence if w in indices]
+        if not source:
+            continue
+        options.append(
+            {
+                "path": field.path,
+                "label": field.label,
+                "kind": field.kind,
+                "source": source,
+                "value": record.value,
+                "original": record.original,
+                "changed": field.reading.original != field.reading.value,
+            }
+        )
+    submitted = None
+    if draft is not None:
+        try:
+            request = EditRequest.model_validate(draft)
+            if request.revision == state.revision:
+                submitted = request.model_dump(include={"field", "value", "reason"})
+        except ValidationError:
+            pass
+    return {
+        "draft": submitted,
+        "revision": state.revision,
+        "options": options,
+        "error": error,
+        "initialFindings": present(initial, rows).get("findings", []) if report.changes else [],
+    }
 
 
 def present(review: Review, rows: list[list[Evidence]]) -> dict[str, Any]:

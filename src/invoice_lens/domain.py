@@ -54,8 +54,9 @@ class Evidence(Record):
 
 
 class Correction[T](Record):
-    value: T
-    reason: str = Field(min_length=1)
+    action: Literal["correct", "restore"] = "correct"
+    value: T | None
+    reason: str = Field(min_length=1, max_length=240, pattern=r"\S")
     at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
@@ -76,8 +77,15 @@ class Reading[T](Record):
             raise ValueError("Keep calculations separate from observed or unknown values")
         if self.original is not None and not (self.evidence or self.derived_from):
             raise ValueError("A known value requires evidence or calculation inputs")
-        if self.corrections and (self.derived_from or self.unknown_reason == "redacted"):
+        if self.corrections and (
+            not self.evidence or self.unknown_reason in {"redacted", "missing"}
+        ):
             raise ValueError("Correct only visible source fields")
+        for change in self.corrections:
+            if change.action == "restore" and change.value != self.original:
+                raise ValueError("Restoration must return to the original reading")
+            if change.action == "correct" and change.value is None:
+                raise ValueError("A correction needs a value")
         return self
 
     @property
@@ -87,6 +95,13 @@ class Reading[T](Record):
     def correct(self, value: T, reason: str) -> Self:
         fields = self.model_dump()
         fields["corrections"] += ({"value": value, "reason": reason},)
+        return type(self).model_validate(fields)
+
+    def restore(self) -> Self:
+        fields = self.model_dump()
+        fields["corrections"] += (
+            {"action": "restore", "value": self.original, "reason": "Restored original reading"},
+        )
         return type(self).model_validate(fields)
 
 
