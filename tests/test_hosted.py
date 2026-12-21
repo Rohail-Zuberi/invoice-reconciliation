@@ -1,6 +1,7 @@
 """Exercise the Community Cloud entrypoint without the local data or model folders."""
 
 import json
+from datetime import date
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
@@ -12,7 +13,8 @@ from streamlit.testing.v1 import AppTest
 import app
 from invoice_lens import ocr
 from invoice_lens.documents import inspect_pdf
-from invoice_lens.generator import DEMO_RATE
+from invoice_lens.generator import DEMO_RATE, LineEdit, create_draft
+from invoice_lens.invoice_pdf import invoice_pdf
 from invoice_lens.models import FAST_TESSDATA, HOSTED_MODELS
 from invoice_lens.orders import read_orders
 from invoice_lens.reconciliation import review_document
@@ -146,10 +148,40 @@ def test_busy_scan_stays_unverified_and_retry_releases_the_worker_slot(monkeypat
     slot.release.assert_called_once()
 
 
-@pytest.mark.skipif(
+requires_hosted_ocr = pytest.mark.skipif(
     not (HOSTED_MODELS / "tessdata").is_dir(),
     reason="Install packages.txt on Debian or run scripts/setup_ocr.py --hosted on Windows",
 )
+
+
+@requires_hosted_ocr
+def test_german_scan_preserves_supplier_and_currency_with_a_longer_invoice_number():
+    # Reproduce a live demo where Tesseract skipped the last two header values on Linux.
+    (order,) = read_orders(StringIO(hosted.order_csv().decode()))
+    edits = [
+        LineEdit(str(item.quantity), "15,45" if item.sku == "MS-720" else str(item.unit_price_net))
+        for item in order.lines
+    ]
+    data = invoice_pdf(
+        create_draft(order, edits, language="de"),
+        number="DEMO-647097",
+        issued=date(2026, 12, 21),
+        scan=True,
+    )
+    pages = hosted.recognize_scan(data, inspect_pdf(data))
+    result = review_document(pages, (order,), required_rate=DEMO_RATE)
+    assert result.invoice is not None
+    for field, expected in (
+        (result.invoice.supplier_id, order.supplier_id),
+        (result.invoice.currency, order.currency),
+    ):
+        assert field.original == expected
+        assert field.evidence and all(word.method == "tesseract" for word in field.evidence)
+    assert [finding.code for finding in result.findings] == ["unit_price_mismatch"]
+    assert result.invoice_minus_po_net == Decimal("18.00")
+
+
+@requires_hosted_ocr
 def test_live_hosted_ocr_reads_both_languages_without_paddle():
     workspace = start()
     choose_scan(workspace)

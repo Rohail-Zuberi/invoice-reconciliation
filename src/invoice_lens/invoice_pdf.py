@@ -79,7 +79,8 @@ def invoice_pdf(draft: Draft, *, number: str, issued: date, scan: bool = False) 
     for index, (label, value) in enumerate(details):
         top = 132 + 24 * index
         write(46, top, label, color=_MUTED)
-        write(200, top, value, bold=True, limit=340)
+        # A wider gap can make OCR split off the supplier and currency as a separate block.
+        write(176, top, value, bold=True, limit=340)
 
     headings = (
         ("Art.-Nr.", "Bezeichnung", "Menge", "Einzelpreis", "Betrag")
