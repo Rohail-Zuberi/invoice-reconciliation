@@ -13,8 +13,8 @@ from PIL import Image
 
 from .documents import DocumentError, PageInspection, render_page
 from .domain import Evidence
-from .engines import DPI, Engine, load_engine
-from .models import MODELS, model_files, verified
+from .engines import DPI, THREADS, Engine, load_engine
+from .models import FAST_TESSDATA, HOSTED_MODELS, MODELS, model_files, verified
 
 if sys.platform == "win32":
     from multiprocessing.connection import PipeConnection as Connection
@@ -26,14 +26,14 @@ class OcrError(RuntimeError):
     """Only non-sensitive failure categories can cross the worker boundary."""
 
 
-def _worker(conn: Connection, engine: Engine, models: Path) -> None:
+def _worker(conn: Connection, engine: Engine, models: Path, threads: int) -> None:
     # Native libraries can print diagnostic text, including recognized content.
     with open(os.devnull, "w") as sink:
         for fd in (1, 2):
             os.dup2(sink.fileno(), fd)
     logging.disable(logging.CRITICAL)
     try:
-        recognize = load_engine(engine, models)
+        recognize = load_engine(engine, models, threads=threads)
     except ImportError:
         conn.send("dependency_missing")
         return
@@ -60,10 +60,16 @@ def _worker(conn: Connection, engine: Engine, models: Path) -> None:
 class OcrWorker:
     """One engine per process, one raster at a time. Never reuse after a timeout."""
 
-    def __init__(self, engine: Engine, models: Path = MODELS, timeout: float = 90) -> None:
+    def __init__(
+        self, engine: Engine, models: Path = MODELS, timeout: float = 90, *, hosted: bool = False
+    ) -> None:
+        if hosted and engine != "tesseract":
+            raise ValueError("The hosted profile supports only Tesseract.")
         self.engine = engine
         self.timeout = timeout
-        self.models = models.resolve()
+        self.models = (HOSTED_MODELS if hosted else models).resolve()
+        self._files = FAST_TESSDATA if hosted else model_files(engine)
+        self._threads = 1 if hosted else THREADS
         self.load_seconds = 0.0
         self.peak_mib: float | None = None
         self._process: mp.process.BaseProcess | None = None
@@ -93,7 +99,7 @@ class OcrWorker:
 
     def __enter__(self) -> Self:
         start = perf_counter()
-        for path, digest in model_files(self.engine).items():
+        for path, digest in self._files.items():
             if not (self.models / path).is_file():
                 raise OcrError("models_missing")
             if not verified(self.models / path, digest):
@@ -101,7 +107,7 @@ class OcrWorker:
         ctx = mp.get_context("spawn")
         self._conn, child = ctx.Pipe()
         self._process = ctx.Process(
-            target=_worker, args=(child, self.engine, self.models), daemon=True
+            target=_worker, args=(child, self.engine, self.models, self._threads), daemon=True
         )
         self._process.start()
         child.close()
@@ -158,13 +164,14 @@ def recognize_pages(
     *,
     engine: Engine = "paddleocr",
     models: Path = MODELS,
+    hosted: bool = False,
 ) -> tuple[PageInspection, ...]:
     """Replace only rejected layers. Never merge duplicates or infer missing fields."""
     if not any(page.ocr_reason and not page.words for page in pages):
         return pages
     result: list[PageInspection] = []
     try:
-        with OcrWorker(engine, models) as worker:
+        with OcrWorker(engine, models, timeout=30 if hosted else 90, hosted=hosted) as worker:
             for page in pages:
                 if page.ocr_reason and not page.words:
                     try:

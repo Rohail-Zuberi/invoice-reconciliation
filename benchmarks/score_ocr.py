@@ -17,6 +17,7 @@ from invoice_lens.reconciliation import reconcile
 
 type Reference = dict[str, Any]
 type Counts = dict[str, Counter[str]]
+type Predictions = dict[str, dict[str, tuple[Review, tuple[Evidence, ...]]]]
 FIELDS = ("invoice_date", "currency", "net_total", "vat", "gross_total")
 
 
@@ -114,10 +115,8 @@ def score_one(
     return counts
 
 
-def predictions(
-    folder: Path, rescore: bool
-) -> dict[str, dict[str, tuple[Review, tuple[Evidence, ...]]]]:
-    predictions: dict[str, dict[str, tuple[Review, tuple[Evidence, ...]]]] = {}
+def predictions(folder: Path, rescore: bool) -> Predictions:
+    predictions: Predictions = {}
     for engine in ENGINES:
         samples = json.loads((folder / f"{engine}.json").read_text(encoding="utf-8"))["pages"]
         predictions[engine] = {}
@@ -136,7 +135,11 @@ def predictions(
 
 
 def score(folder: Path, rescore: bool) -> dict[str, dict[str, Counts]]:
-    results = predictions(folder, rescore)
+    return score_predictions(predictions(folder, rescore))
+
+
+def score_predictions(results: Predictions) -> dict[str, dict[str, Counts]]:
+    """Load references only after all documents have been processed."""
     refs = ROOT / "evaluation"
     cases = json.loads((refs / "expected.json").read_text(encoding="utf-8-sig"))
     diagnostics = json.loads((refs / "amount_regions.json").read_text(encoding="utf-8-sig"))

@@ -101,7 +101,7 @@ def _summary(draft: Draft, order: PurchaseOrder) -> None:
     """)
 
 
-def create_invoice(order: PurchaseOrder) -> tuple[str, bytes] | None:
+def create_invoice(order: PurchaseOrder, *, public: bool = False) -> tuple[str, bytes] | None:
     if st.session_state.get("draft_source") != order:
         _reset(order)
     heading(
@@ -139,7 +139,7 @@ def create_invoice(order: PurchaseOrder) -> tuple[str, bytes] | None:
             == "Image-only scan"
         )
         if scan:
-            scan_engine()
+            scan_engine(public=public)
             st.caption("The scan has no text layer. Review will run OCR and may take a moment.")
         summary = st.container()
     with left.container(key="items", border=True):

@@ -36,7 +36,7 @@ export default function render({ parentElement, data, setTriggerValue }) {
   const methods = {pdf: "PDF text", paddleocr: "PaddleOCR", tesseract: "Tesseract"};
   if (!blocked && data.reason) {
     get("route").hidden = false;
-    get("route").textContent = "Local OCR · " + data.reason;
+    get("route").textContent = methods[words[0]?.method] + " · " + data.reason;
   }
   get("status").textContent = review.status === "match" ? "Match" : "Review required";
   get("status").classList.toggle("pending", review.status === "review");

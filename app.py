@@ -1,4 +1,4 @@
-"""Local synthetic invoice review workspace."""
+"""Synthetic invoice review workspace for local and Community Cloud entrypoints."""
 
 from base64 import b64encode
 from io import BytesIO, StringIO
@@ -16,6 +16,7 @@ from invoice_lens.orders import read_orders
 from invoice_lens.reconciliation import reconcile, review_document
 from invoice_lens.report import build_report
 from invoice_lens.reviewer import EditError, ReviewSession
+from ui import hosted
 from ui.creator import create_invoice
 from ui.demo import (
     ABOUT,
@@ -80,7 +81,7 @@ def _session(
     return state, error, request if error else None
 
 
-def main() -> None:
+def main(*, public: bool = False) -> None:
     st.set_page_config(page_title="Invoice Lens · Reconciliation", layout="wide")
     if st.session_state.pop("open_generated", False):
         navigate(REVIEW)
@@ -88,23 +89,30 @@ def main() -> None:
     view = navigation()
     if view == ABOUT:
         heading(ABOUT, "How Invoice Lens compares a bill with the buyer’s order.")
+        if public:
+            st.caption(
+                "This demo runs Tesseract 5 with the fast English and German language packs. "
+                "The local app also supports PaddleOCR and Tesseract’s best language packs."
+            )
         st.html(ASSETS / "benchmarks.html")
         return
 
     try:
-        csv = ORDER_FILE.read_bytes()
+        csv = hosted.order_csv() if public else ORDER_FILE.read_bytes()
         orders = read_orders(StringIO(csv.decode("utf-8-sig"), newline=""))
     except (OSError, ValueError):
         orders = ()
     if not orders:
         st.warning("The order file is unavailable or invalid. No invoice can be matched.")
+        if public:
+            return
     if view == REVIEW:
-        _review(orders)
+        _review(orders, public=public)
     elif orders:
         order = reference_order(orders)
         if view == ORDER:
             show_order(order, csv)
-        elif generated := create_invoice(order):
+        elif generated := create_invoice(order, public=public):
             _open_generated(generated)
 
 
@@ -122,10 +130,12 @@ def _open_generated(generated: tuple[str, bytes]) -> None:
     st.rerun()
 
 
-def _review(orders: tuple[PurchaseOrder, ...]) -> None:
-    samples = {p.name: p for p in sorted(INVOICES.glob("*.pdf")) if not p.is_symlink()}
+def _review(orders: tuple[PurchaseOrder, ...], *, public: bool) -> None:
+    samples = (
+        {} if public else {p.name: p for p in sorted(INVOICES.glob("*.pdf")) if not p.is_symlink()}
+    )
     generated = st.session_state.get("generated")
-    choices = list(samples)
+    choices = list(hosted.EXAMPLES) if public else list(samples)
     if generated:
         choices.append(generated[0])
     if not choices:
@@ -135,20 +145,32 @@ def _review(orders: tuple[PurchaseOrder, ...]) -> None:
         return
     if st.session_state.get("sample") not in choices:
         st.session_state.sample = choices[0]
-    custom = generated and st.session_state.sample == generated[0]
+    custom = generated is not None and st.session_state.sample == generated[0]
+    downloadable = public or custom
     title, engine_picker, picker, *download = st.columns(
-        [2, 1, 1, 0.8] if custom else [2, 1, 1],
-        vertical_alignment="bottom" if custom else "center",
+        [2, 1, 1, 0.8] if downloadable else [2, 1, 1],
+        vertical_alignment="bottom" if downloadable else "center",
     )
     with title:
         heading(REVIEW, "Select a finding or line item to locate its source in the PDF.")
     with picker:
-        selected = st.selectbox("Synthetic invoice", choices, key="sample", persist_state="session")
+        selected = st.selectbox(
+            "Synthetic invoice",
+            choices,
+            key="sample",
+            persist_state="session",
+            format_func=hosted.sample_label if public else str,
+        )
 
     workspace = st.empty()
     try:
         if generated and custom:
             data = generated[1]
+        elif public:
+            data = hosted.sample_pdf(selected, orders[0])
+        else:
+            data = samples[selected].read_bytes()
+        if downloadable:
             download[0].download_button(
                 "Download PDF",
                 data,
@@ -158,8 +180,6 @@ def _review(orders: tuple[PurchaseOrder, ...]) -> None:
                 icon=":material/download:",
                 width="stretch",
             )
-        else:
-            data = samples[selected].read_bytes()
         pages = inspect_pdf(data)
         number = 1
         if len(pages) > 1:
@@ -175,7 +195,7 @@ def _review(orders: tuple[PurchaseOrder, ...]) -> None:
     method = "pdf"
     if reason:
         with engine_picker:
-            engine_name = scan_engine()
+            engine_name = scan_engine(public=public)
         engine: Engine = "paddleocr" if engine_name == "PaddleOCR" else "tesseract"
         method = engine
         scan_key = f"last_scan_{engine}"
@@ -190,13 +210,29 @@ def _review(orders: tuple[PurchaseOrder, ...]) -> None:
                 with status.container(border=True):
                     st.subheader("Reading the invoice")
                     st.write(REASONS[reason])
-                    with st.spinner(f"Running {engine_name} on this computer…", show_time=True):
-                        pages = recognize_pages(data, pages, engine=engine)
+                    with st.spinner(f"Running {engine_name} on CPU…", show_time=True):
+                        pages = (
+                            hosted.recognize_scan(data, pages)
+                            if public
+                            else recognize_pages(data, pages, engine=engine)
+                        )
             workspace.empty()
             if pages[0].words:
                 st.session_state[scan_key] = (data, pages[0].model_dump_json())
 
     page = pages[number - 1]
+    error_message = None
+    if page.ocr_error:
+        if public:
+            error_message = (
+                "Another scan is running. Please retry in a moment."
+                if page.ocr_error == "busy"
+                else "Tesseract could not read this scan. Try again or choose a digital PDF."
+            )
+        else:
+            error_message = OCR_FAILURES.get(
+                page.ocr_error, "Local OCR failed. Check the installation."
+            )
     origin = "generated" if custom else selected
     key = f"inspector-{origin}-{method}-{number}"
     initial = review_document(pages, orders, required_rate=DEMO_RATE)
@@ -213,6 +249,8 @@ def _review(orders: tuple[PurchaseOrder, ...]) -> None:
         js=(ASSETS / "inspector.js").read_text(encoding="utf-8"),
     )
     with workspace.container():
+        if public and page.ocr_error:
+            st.button("Retry scan")
         inspector(
             key=key,
             on_edit_change=lambda: _queue_edit(key),
@@ -226,11 +264,7 @@ def _review(orders: tuple[PurchaseOrder, ...]) -> None:
                 "editor": editor_data(state, initial, report, rows, error, draft),
                 "report": report.model_dump_json(indent=2),
                 "reason": REASONS[reason] if reason else None,
-                "ocrError": OCR_FAILURES.get(
-                    page.ocr_error, "Local OCR failed. Check the installation."
-                )
-                if page.ocr_error
-                else None,
+                "ocrError": error_message,
             },
         )
 

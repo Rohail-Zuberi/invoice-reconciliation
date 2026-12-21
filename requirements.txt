@@ -1,0 +1,9 @@
+# Streamlit Community Cloud, Python 3.12. The local package supplies the shared pipeline.
+.[ui]
+pdfplumber==0.11.11
+pillow==13.0.0
+pydantic==2.14.4
+pypdfium2==5.15.2
+reportlab==5.1.3
+streamlit==1.68.0
+tesserocr==2.13.0

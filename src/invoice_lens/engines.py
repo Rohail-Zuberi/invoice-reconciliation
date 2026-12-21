@@ -140,12 +140,14 @@ def _paddle(models: Path) -> Recognize:
     return recognize
 
 
-def load_engine(engine: Engine, models: Path) -> Recognize:
+def load_engine(engine: Engine, models: Path, *, threads: int = THREADS) -> Recognize:
     """Run inside a fresh child process so environment changes stay local."""
+    os.environ["OMP_THREAD_LIMIT"] = str(threads)
+    if engine == "tesseract":
+        return _tesseract(models)
     cache = models.parent / ".ocr_cache"
     cache.mkdir(exist_ok=True)
     os.environ.update(
-        OMP_THREAD_LIMIT=str(THREADS),
         USERPROFILE=str(cache),
         HOME=str(cache),
         PADDLE_PDX_CACHE_HOME=str(cache / "pdx"),
@@ -153,8 +155,6 @@ def load_engine(engine: Engine, models: Path) -> Recognize:
         HF_HUB_OFFLINE="1",
         HF_HUB_DISABLE_TELEMETRY="1",
     )
-    if engine == "tesseract":
-        return _tesseract(models)
     if engine == "paddleocr":
         return _paddle(models)
     raise ValueError("Unknown OCR engine")

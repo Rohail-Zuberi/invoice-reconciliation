@@ -1,0 +1,2 @@
+tesseract-ocr-deu
+tesseract-ocr-eng

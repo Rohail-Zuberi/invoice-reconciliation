@@ -1,15 +1,46 @@
 # Invoice Lens
 
 **Two invoices have the same €3,425.00 net total. Only one matches the order.**
-The other bills two extra keyboards (+€40) and reduces the price of 20 docking stations
-(−€40). Invoice Lens finds both changes and links each one to the printed value.
+In the public demo, two extra monitor stands add €50 and a lower webcam price
+subtracts €50. Invoice Lens finds both changes and links each to the printed value.
 
-This local Streamlit app compares English and German PDFs and scans with purchase orders.
+Invoice Lens compares English and German PDFs and scans with purchase orders.
 Create a synthetic invoice, see where the numbers came from and trace each discrepancy
 to the printed value. Reviewers can correct a transcription, rerun every check and
 export a JSON record. There is no payment, email or accounting integration.
 
-## Try the demo
+## Try the public demo locally
+
+The [public entrypoint](streamlit_app.py) builds four examples and a downloadable
+order from a fictional catalog in memory. It needs no local invoices, evaluation
+data, API keys or GPU. On Windows, run these commands from a fresh checkout.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe .\scripts\setup_ocr.py --hosted
+.\.venv\Scripts\python.exe -m streamlit run streamlit_app.py --server.address 127.0.0.1 --server.port 8502
+```
+
+Open [the demo](http://127.0.0.1:8502). After setup, the workflow runs offline.
+See the [Community Cloud deployment guide](DEPLOYMENT.md) for the hosted setup.
+
+| Select | What to check |
+| --- | --- |
+| DE-4102 | Click each finding. Compare 32 stands against 30 ordered and €68 per webcam against €70. |
+| EN-4101 | All four items match. The net total is the same as DE-4102. |
+| EN-4103 | The wired mouse costs €15.45 instead of €15.00, a difference of €18 across 40 units. |
+| DE-4104 | Tesseract reads the image-only page. Check the highlighted quantity against the printed 32. |
+
+Open **Purchase order** to check the original quantities and prices. In **Create invoice**,
+try adjusting a price, selecting **Image-only scan** and running **Generate & reconcile**.
+Use fictional entries and notes only. Downloads and corrections belong to the current
+session. Export the PDF and JSON before generating a replacement.
+
+## Try the supplied local cases
+
+The [full Windows setup](#windows-setup) uses the original synthetic order and
+PDFs. This separate example set supports both PaddleOCR and Tesseract.
 
 1. Open **INV-2601** to see a verified match.
 2. Select **RE-2602**. The invoice lists products in a different order. Click each
@@ -111,7 +142,8 @@ generation, scan routing, session isolation, invoice arithmetic, freight in GBP,
 mixed VAT, redacted identifiers and changes to the column order.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q tests/test_extraction.py tests/test_generator.py tests/test_demo.py
+.\.venv\Scripts\python.exe .\scripts\setup_ocr.py --hosted
+.\.venv\Scripts\python.exe -m pytest -q tests/test_extraction.py tests/test_generator.py tests/test_demo.py tests/test_hosted.py
 ```
 
 **For the interactive demo**, place the supplied order file in `data/purchase_orders.csv`.
@@ -120,11 +152,11 @@ The generator works with this file alone. Add the supplied synthetic PDFs to
 Reserve that folder for synthetic material. Select `.venv\Scripts\python.exe` in VS Code.
 
 ```powershell
-.\.venv\Scripts\python.exe -m streamlit run app.py --server.port 8501
+.\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1 --server.port 8501
 ```
 
-Open [the local workspace](http://127.0.0.1:8501). The app binds to loopback and
-runs offline after setup. Press Ctrl+C in the terminal to stop it.
+Open [the local workspace](http://127.0.0.1:8501). The address flag limits access
+to this computer. Press Ctrl+C in the terminal to stop the server.
 
 ## Measured results
 
@@ -160,18 +192,19 @@ development performance. New suppliers are needed to measure generalization.
 but read a wrong gross amount and confused a letter in the synthetic order number
 with a digit. PaddleOCR left one ambiguous English date unknown. All 12 real pages
 required review because they lacked verified orders. The public demo uses synthetic
-files only.
+files only. A separate [check of the public demo language packs](benchmarks/RESULTS.md#public-demo-language-packs)
+found 20/21 line amounts and 11/12 gross totals on the same pages.
 
 ## Reproduce the checks
 
-On Windows with Python 3.12.6 the full suite passed 153 tests. Supply the demo
+On Windows with Python 3.12.6 the full suite passed 161 tests. Supply the demo
 documents for integration tests and `evaluation/expected.json` for the synthetic evaluator.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m ruff check
 .\.venv\Scripts\python.exe -m ruff format --check
-.\.venv\Scripts\python.exe -m mypy src ui app.py benchmarks scripts
+.\.venv\Scripts\python.exe -m mypy src ui app.py streamlit_app.py benchmarks scripts
 .\.venv\Scripts\python.exe .\benchmarks\evaluate.py
 ```
 
@@ -185,8 +218,11 @@ the scorer opens any labels.
 .\.venv\Scripts\python.exe .\benchmarks\evaluate.py --real-pages
 .\.venv\Scripts\python.exe -m benchmarks.compare_ocr --run experiment1
 .\.venv\Scripts\python.exe -m benchmarks.score_ocr --run experiment1
+.\.venv\Scripts\python.exe -m benchmarks.hosted
 ```
 
+The last command checks the public demo's language packs locally after
+`scripts/setup_ocr.py --hosted`. It prints aggregates without saving transcripts.
 Use `--reparse` with the scorer to try parser changes without repeating OCR.
 Run `benchmarks/evaluate.py --engine tesseract` for the alternative synthetic
 check. It returns a nonzero exit code on the known scan error. Keep source records,

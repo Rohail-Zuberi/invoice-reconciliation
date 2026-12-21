@@ -9,18 +9,26 @@ from urllib.request import urlopen
 import certifi
 
 from invoice_lens.engines import Engine
-from invoice_lens.models import MODELS, REVISIONS, model_files, verified
+from invoice_lens.models import (
+    FAST_TESSDATA,
+    HOSTED_CACHE,
+    MODELS,
+    REVISIONS,
+    model_files,
+    verified,
+)
 
 
-def install(path: Path, digest: str) -> None:
-    target = MODELS / path
+def install(path: Path, digest: str, *, hosted: bool = False) -> None:
+    target = (HOSTED_CACHE if hosted else MODELS) / path
     if verified(target, digest):
         print(f"Verified {path}")
         return
     folder = path.parent.name
-    rev = REVISIONS[folder]
+    rev = REVISIONS["tessdata_fast" if hosted else folder]
     if folder == "tessdata":
-        url = f"https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/{rev}/{path.name}"
+        pack = "tessdata_fast" if hosted else "tessdata_best"
+        url = f"https://raw.githubusercontent.com/tesseract-ocr/{pack}/{rev}/{path.name}"
     else:
         repo = f"https://huggingface.co/PaddlePaddle/{folder}"
         url = f"{repo}/resolve/{rev}/{path.name}?download=true"
@@ -44,9 +52,16 @@ def install(path: Path, digest: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--both", action="store_true", help="Include Tesseract for benchmarking")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--both", action="store_true", help="Include Tesseract for benchmarking")
+    group.add_argument("--hosted", action="store_true", help="Only the public demo language packs")
+    args = parser.parse_args()
+    if args.hosted:
+        for path, digest in FAST_TESSDATA.items():
+            install(path, digest, hosted=True)
+        return
     engines: list[Engine] = ["paddleocr"]
-    if parser.parse_args().both:
+    if args.both:
         engines.append("tesseract")
     for engine in engines:
         for path, digest in model_files(engine).items():

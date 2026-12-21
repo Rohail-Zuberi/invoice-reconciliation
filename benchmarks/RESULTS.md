@@ -74,6 +74,29 @@ that every quantity, description, unit price or charge was read correctly.
 | Exact printed string | 33/33 | 15/15 | 18/18 | 32/33 | 14/15 | 18/18 |
 | Normalized amount | 33/33 | 15/15 | 18/18 | 32/33 | 14/15 | 18/18 |
 
+## Public demo language packs
+
+The public profile runs one Tesseract worker with one OpenMP thread, using
+[tessdata_fast 4.1.0](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0).
+The English and German packs matched the bytes installed by Debian's 4.1.0-2
+language packages. The two-engine comparison above used `tessdata_best` for
+Tesseract. These results come from a separate Windows CPU run on the same
+12 development pages. Cloud latency and memory use remain unmeasured.
+
+| Correct field | English | German | Combined |
+| --- | ---: | ---: | ---: |
+| Line amount on the correct row | 9/9 | 11/12 | 20/21 |
+| Net total | 6/6 | 6/6 | 12/12 |
+| VAT | 6/6 | 6/6 | 12/12 |
+| Gross total | 5/6 | 6/6 | 11/12 |
+| Date | 4/6 | 4/6 | 8/12 |
+| Currency | 6/6 | 5/6 | 11/12 |
+
+One German row was missing and one English gross amount remained unknown.
+All eight visible invoice numbers were correct and four hidden numbers stayed
+unknown. All 12 pages required review. The [local check](hosted.py) completes
+inference before the scorer reads reference data and reports only aggregates.
+
 ## What changed after the first run
 
 The first run was frozen before changing the parser. The diagnostic already found

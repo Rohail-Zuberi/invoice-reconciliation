@@ -43,7 +43,10 @@ def heading(title: str, subtitle: str) -> None:
     st.html(f'<div class="page-title"><h1>{escape(title)}</h1><p>{escape(subtitle)}</p></div>')
 
 
-def scan_engine() -> str:
+def scan_engine(*, public: bool = False) -> str:
+    if public:
+        st.html('<div class="scan-engine">Scan engine<strong>Tesseract 5 · EN + DE</strong></div>')
+        return "Tesseract"
     return st.selectbox(
         "Scan engine", ["PaddleOCR", "Tesseract"], key="engine", persist_state="session"
     )
