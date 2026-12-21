@@ -10,7 +10,7 @@
 section {
   display: flex;
   flex-direction: column;
-  height: clamp(510px, calc(100dvh - 174px), 1020px);
+  height: clamp(510px, calc(100dvh - 224px), 1020px);
   border: 1px solid #d6dfe7;
   background: white;
   border-radius: 14px;

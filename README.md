@@ -5,8 +5,9 @@ The other bills two extra keyboards (+€40) and reduces the price of 20 docking
 (−€40). Invoice Lens finds both changes and links each one to the printed value.
 
 This local Streamlit app compares English and German PDFs and scans with purchase orders.
-It returns `match` or `review` with reasons. Reviewers can correct a transcription,
-rerun every check and export a JSON record. There is no payment, email or accounting integration.
+Create a synthetic invoice, see where the numbers came from and trace each discrepancy
+to the printed value. Reviewers can correct a transcription, rerun every check and
+export a JSON record. There is no payment, email or accounting integration.
 
 ## Try the demo
 
@@ -18,6 +19,31 @@ rerun every check and export a JSON record. There is no payment, email or accoun
 4. Switch to **INV-2603** to see a price increase. For the image-only
    **RE-2604**, wait for local OCR. Select the keyboard finding to highlight the
    printed **52** and compare it with the order for **50**.
+
+### Create your own invoice
+
+1. Open **Purchase order**. The app displays both product descriptions, the SKU,
+   quantity and net unit price from `purchase_orders.csv`. The line and order totals
+   are calculated. **Download CSV** returns the complete original file.
+2. Select **Create invoice**. For a quick example, change the wireless mouse price
+   from **12.50** to **12,95** and choose **German** and **Digital PDF**.
+3. Choose **Generate & reconcile**. Review should show **+€13.50** because the order
+   lists 30 units and the difference is €0.45 each. Select the finding to inspect
+   the price. **Download PDF** saves the document that the parser actually read.
+4. Return to the editor and try **Image-only scan** with either local OCR engine.
+   The scan contains one grayscale image. Recognition errors remain visible for
+   correction. **Reset to order** restores the quantities, prices and row choices
+   and clears both optional errors.
+
+Try omitting or duplicating a product, or raise VAT or the printed total by €1.
+Raising VAT also increases the printed total, so a VAT error can be tested independently
+of an addition error. These two options leave the net difference unchanged.
+
+The editor uses whole quantities from 0 to 9999, prices from 0 to 9999.99 with
+up to two decimal places, and one to eight printed rows. Zero is a billed value.
+Omitted rows are absent from the PDF. Generation replaces the previous custom PDF
+and its corrections in that session. Save any PDF and JSON you want to keep first.
+The supplied samples and reference CSV remain unchanged.
 
 ### Correct an OCR error
 
@@ -73,23 +99,24 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe .\scripts\setup_ocr.py --both
 ```
 
-If you already installed the digital milestone, stop Streamlit and rerun the
+If you already have an earlier version, stop Streamlit and rerun the
 two install commands, the dependency check and model setup. Setup verifies existing
 files in `models/` and downloads only missing or damaged assets. For a smaller
 demo installation use `pip install -e ".[ui,ocr]"` in a fresh environment and run
 `scripts/setup_ocr.py` without `--both`. The Tesseract walkthrough requires the
 full setup above.
 
-**Without local documents**, run this self-contained test set. It includes a smaller
-German invoice with two offsetting discrepancies, freight in GBP, mixed VAT, redacted
-identifiers and changes to the column order.
+**Without local documents**, run these self-contained tests. They cover PDF
+generation, scan routing, session isolation, invoice arithmetic, freight in GBP,
+mixed VAT, redacted identifiers and changes to the column order.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q tests/test_extraction.py
+.\.venv\Scripts\python.exe -m pytest -q tests/test_extraction.py tests/test_generator.py tests/test_demo.py
 ```
 
-**For the interactive demo**, place the supplied synthetic PDFs in `data/invoices/`
-and the order file in `data/purchase_orders.csv`. These local files are excluded from Git.
+**For the interactive demo**, place the supplied order file in `data/purchase_orders.csv`.
+The generator works with this file alone. Add the supplied synthetic PDFs to
+`data/invoices/` for the four walkthrough cases. These local files are excluded from Git.
 Reserve that folder for synthetic material. Select `.venv\Scripts\python.exe` in VS Code.
 
 ```powershell
@@ -137,7 +164,7 @@ files only.
 
 ## Reproduce the checks
 
-On Windows with Python 3.12.6 the full suite passed 120 tests. Supply the demo
+On Windows with Python 3.12.6 the full suite passed 153 tests. Supply the demo
 documents for integration tests and `evaluation/expected.json` for the synthetic evaluator.
 
 ```powershell
@@ -167,6 +194,11 @@ crops, model caches and the private `real_invoices/local_results/` files out of 
 
 ## How decisions work
 
+- **Synthetic input.** The [editor](ui/creator.py) starts from a copy of the order
+  values. [ReportLab](src/invoice_lens/invoice_pdf.py) writes the printed bill to
+  memory. For a scan, PDFium renders the page at 240 dpi and a fresh PDF embeds
+  the image alone. Review starts again from the PDF bytes. Editor values and
+  selected errors never reach the extractor.
 - **Document inspection.** pdfplumber extracts words. PDFium renders the visible page.
   Evidence stores raw text, one-based page number and a box relative to the displayed
   page. In a rotation test, default text ordering turned **52** into **25**.

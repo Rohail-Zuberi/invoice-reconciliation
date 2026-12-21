@@ -1,27 +1,40 @@
 """Local synthetic invoice review workspace."""
 
 from base64 import b64encode
-from decimal import Decimal
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 
 import streamlit as st
 
 from invoice_lens.documents import DocumentError, PageInspection, inspect_pdf, render_page
-from invoice_lens.domain import Review
+from invoice_lens.domain import PurchaseOrder, Review
 from invoice_lens.engines import Engine
+from invoice_lens.generator import DEMO_RATE
 from invoice_lens.layout import text_rows
 from invoice_lens.ocr import recognize_pages
 from invoice_lens.orders import read_orders
 from invoice_lens.reconciliation import reconcile, review_document
 from invoice_lens.report import build_report
 from invoice_lens.reviewer import EditError, ReviewSession
+from ui.creator import create_invoice
+from ui.demo import (
+    ABOUT,
+    ASSETS,
+    CREATE,
+    ORDER,
+    REVIEW,
+    heading,
+    navigate,
+    navigation,
+    reference_order,
+    scan_engine,
+    show_order,
+)
 from ui.presenter import editor_data, present
 
 ROOT = Path(__file__).resolve().parent
-ASSETS = ROOT / "ui"
 INVOICES = ROOT / "data" / "invoices"
-RATE = Decimal("19")
+ORDER_FILE = ROOT / "data" / "purchase_orders.csv"
 REASONS = {
     "no_text": "The page has no embedded words.",
     "sparse": "The text layer may be incomplete.",
@@ -68,28 +81,89 @@ def _session(
 
 
 def main() -> None:
-    st.set_page_config(page_title="Invoice Lens · Invoice review", layout="wide")
-    st.html(ASSETS / "shell.css")
-    title, engine_picker, picker = st.columns([2, 1, 1], vertical_alignment="center")
-    with title:
-        st.html(ASSETS / "brand.html")
+    st.set_page_config(page_title="Invoice Lens · Reconciliation", layout="wide")
+    if st.session_state.pop("open_generated", False):
+        navigate(REVIEW)
+        st.session_state.sample = st.session_state.generated[0]
+    view = navigation()
+    if view == ABOUT:
+        heading(ABOUT, "How Invoice Lens compares a bill with the buyer’s order.")
+        st.html(ASSETS / "benchmarks.html")
+        return
 
-    samples = sorted(path for path in INVOICES.glob("*.pdf") if not path.is_symlink())
-    if not samples:
-        st.info("Add the supplied synthetic PDFs to data/invoices to open the inspector.")
-        st.stop()
+    try:
+        csv = ORDER_FILE.read_bytes()
+        orders = read_orders(StringIO(csv.decode("utf-8-sig"), newline=""))
+    except (OSError, ValueError):
+        orders = ()
+    if not orders:
+        st.warning("The order file is unavailable or invalid. No invoice can be matched.")
+    if view == REVIEW:
+        _review(orders)
+    elif orders:
+        order = reference_order(orders)
+        if view == ORDER:
+            show_order(order, csv)
+        elif generated := create_invoice(order):
+            _open_generated(generated)
+
+
+def _open_generated(generated: tuple[str, bytes]) -> None:
+    previous = st.session_state.get("generated")
+    for key in list(st.session_state):
+        if str(key).startswith("review-inspector-generated-") or (
+            previous
+            and str(key).startswith("last_scan_")
+            and st.session_state[key][0] == previous[1]
+        ):
+            del st.session_state[key]
+    st.session_state.generated = generated
+    st.session_state.open_generated = True
+    st.rerun()
+
+
+def _review(orders: tuple[PurchaseOrder, ...]) -> None:
+    samples = {p.name: p for p in sorted(INVOICES.glob("*.pdf")) if not p.is_symlink()}
+    generated = st.session_state.get("generated")
+    choices = list(samples)
+    if generated:
+        choices.append(generated[0])
+    if not choices:
+        st.info("Create your first synthetic invoice or add the supplied PDFs to data/invoices.")
+        if orders:
+            st.button(CREATE, on_click=navigate, args=(CREATE,), type="primary")
+        return
+    if st.session_state.get("sample") not in choices:
+        st.session_state.sample = choices[0]
+    custom = generated and st.session_state.sample == generated[0]
+    title, engine_picker, picker, *download = st.columns(
+        [2, 1, 1, 0.8] if custom else [2, 1, 1],
+        vertical_alignment="bottom" if custom else "center",
+    )
+    with title:
+        heading(REVIEW, "Select a finding or line item to locate its source in the PDF.")
     with picker:
-        selected = st.selectbox(
-            "Synthetic invoice", samples, format_func=lambda path: path.name, key="sample"
-        )
+        selected = st.selectbox("Synthetic invoice", choices, key="sample", persist_state="session")
 
     workspace = st.empty()
     try:
-        data = selected.read_bytes()
+        if generated and custom:
+            data = generated[1]
+            download[0].download_button(
+                "Download PDF",
+                data,
+                selected,
+                "application/pdf",
+                on_click="ignore",
+                icon=":material/download:",
+                width="stretch",
+            )
+        else:
+            data = samples[selected].read_bytes()
         pages = inspect_pdf(data)
         number = 1
         if len(pages) > 1:
-            number = st.selectbox("Page", range(1, len(pages) + 1), key=f"page-{selected.name}")
+            number = st.selectbox("Page", range(1, len(pages) + 1), key=f"page-{selected}")
         preview = BytesIO()
         with render_page(data, number, dpi=144) as image:
             image.save(preview, format="PNG")
@@ -101,7 +175,7 @@ def main() -> None:
     method = "pdf"
     if reason:
         with engine_picker:
-            engine_name = st.selectbox("Scan engine", ["PaddleOCR", "Tesseract"])
+            engine_name = scan_engine()
         engine: Engine = "paddleocr" if engine_name == "PaddleOCR" else "tesseract"
         method = engine
         scan_key = f"last_scan_{engine}"
@@ -123,20 +197,12 @@ def main() -> None:
                 st.session_state[scan_key] = (data, pages[0].model_dump_json())
 
     page = pages[number - 1]
-    try:
-        with (ROOT / "data" / "purchase_orders.csv").open(
-            encoding="utf-8-sig", newline=""
-        ) as stream:
-            orders = read_orders(stream)
-    except (OSError, ValueError):
-        orders = ()
-        st.warning("The order file is unavailable or invalid. No invoice can be matched.")
-
-    key = f"inspector-{selected.name}-{method}-{number}"
-    initial = review_document(pages, orders, required_rate=RATE)
+    origin = "generated" if custom else selected
+    key = f"inspector-{origin}-{method}-{number}"
+    initial = review_document(pages, orders, required_rate=DEMO_RATE)
     state, error, draft = _session(f"review-{key}", data, initial)
-    review = reconcile(state.invoice, orders, required_rate=RATE) if state else initial
-    report = build_report(initial, review, pages, required_rate=RATE)
+    review = reconcile(state.invoice, orders, required_rate=DEMO_RATE) if state else initial
+    report = build_report(initial, review, pages, required_rate=DEMO_RATE)
     rows = text_rows(page.words)
 
     # Component sources are fixed local assets. Document text is passed as data only.

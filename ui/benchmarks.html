@@ -1,0 +1,32 @@
+<article class="sheet">
+  <div class="explanation">
+    <div><b>01  ·  Read the PDF</b><p>Use embedded words and positions when available.
+      Scan pages go to CPU-based OCR. The extractor sees only the document.</p></div>
+    <div><b>02  ·  Check the bill</b><p>Match the order number, supplier and currency.
+      Compare products by SKU and check each line, VAT and totals with decimal arithmetic.</p></div>
+    <div><b>03  ·  Verify the evidence</b><p>Select a finding to locate its source.
+      A reviewer can correct the reading and export a history of the original and updated results.</p>
+    </div>
+  </div>
+  <div class="benchmark-title">
+    <h2>OCR on 12 real invoice pages</h2>
+    <p>Windows CPU development benchmark · 6 English and 6 German pages from 4 suppliers</p>
+  </div>
+  <div class="table-wrap" tabindex="0">
+    <table aria-label="Measured OCR results">
+      <thead><tr><th>OCR engine</th><th>Correct line amounts</th><th>Correct gross totals</th>
+        <th>Median per page</th><th>Peak worker memory</th></tr></thead>
+      <tbody>
+        <tr><td><b>PaddleOCR PP-OCRv6 Medium</b></td><td>21 / 21</td><td>12 / 12</td>
+          <td>10.90 s</td><td>2,543 MiB</td></tr>
+        <tr><td><b>Tesseract 5</b></td><td>20 / 21</td><td>10 / 12</td>
+          <td>3.95 s</td><td>249 MiB</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="footnote">Each line amount had to appear on the correct row. Times cover 11 warm
+    pages per engine. Both engines left four hidden invoice numbers unknown.</p>
+  <p class="footnote">These layouts were used during development. Performance on new suppliers
+    remains unmeasured. All 12 pages required review because verified orders were unavailable.
+    The interactive demo uses only synthetic documents.</p>
+</article>

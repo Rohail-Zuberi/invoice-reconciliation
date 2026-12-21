@@ -2,11 +2,17 @@
 
 import csv
 import re
+from decimal import Decimal
 from typing import TextIO
 
 from pydantic import ValidationError
 
 from .domain import OrderLine, PurchaseOrder
+from .validation import ZERO, cents
+
+
+def order_total(order: PurchaseOrder) -> Decimal:
+    return sum((cents(item.quantity * item.unit_price_net) for item in order.lines), ZERO)
 
 
 def read_orders(source: TextIO) -> tuple[PurchaseOrder, ...]:

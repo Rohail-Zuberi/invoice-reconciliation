@@ -7,6 +7,7 @@ from decimal import Decimal
 from .documents import PageInspection
 from .domain import Comparison, Finding, Invoice, PurchaseOrder, Review
 from .extraction import extract_invoice
+from .orders import order_total
 from .validation import ZERO, cents, validate
 
 
@@ -153,7 +154,7 @@ def reconcile(
         return Review(
             invoice=invoice, order=order, findings=tuple(findings), comparisons=tuple(comparisons)
         )
-    order_net = sum((cents(item.quantity * item.unit_price_net) for item in order.lines), ZERO)
+    order_net = order_total(order)
     # The printed net difference and row differences are independent checks. Never add them.
     difference = None
     if invoice.net_total.value is not None:
