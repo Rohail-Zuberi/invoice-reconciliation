@@ -1,4 +1,6 @@
 .stMainBlockContainer {max-width: 1540px; padding: 3rem 3.25vw 1rem;}
+/* Community Cloud's fixed toolbar sits above the app when it adds sharing controls. */
+.stApp:has([data-testid="stToolbarActionButton"]) .stMainBlockContainer {padding-top: 4.25rem;}
 .brand {display: flex; align-items: center; gap: .75rem; color: #162c40;}
 .lens-icon {position: relative; width: 40px; height: 40px; background: #075f58; border-radius: 11px;}
 .lens-icon::before, .lens-icon::after {content: ""; position: absolute;}

@@ -1,13 +1,107 @@
 # Invoice Lens
 
-**Two invoices have the same €3,425.00 net total. Only one matches the order.**
-In the public demo, two extra monitor stands add €50 and a lower webcam price
-subtracts €50. Invoice Lens finds both changes and links each to the printed value.
+[![Open Invoice Lens on Streamlit](https://img.shields.io/badge/Live_demo-Streamlit-00695C?logo=streamlit&logoColor=white)](https://invoice-lens.streamlit.app/)
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![English and German OCR](https://img.shields.io/badge/OCR-English_%2B_German-344F68)](benchmarks/RESULTS.md)
 
-Invoice Lens compares English and German PDFs and scans with purchase orders.
-Create a synthetic invoice, see where the numbers came from and trace each discrepancy
-to the printed value. Reviewers can correct a transcription, rerun every check and
-export a JSON record. There is no payment, email or accounting integration.
+Invoice Lens checks English and German invoices against purchase orders. It reads
+PDFs and scans, matches products by SKU and shows the printed evidence behind each
+discrepancy. A reviewer can correct a reading, rerun the checks and export the history.
+
+**Would you approve an invoice if the total matched the order?** In the
+[live demo](https://invoice-lens.streamlit.app/), both documents show **€3,425.00 net**.
+Open **DE-4102** and select the two findings to see how they cancel out.
+
+| Product | Ordered | Invoiced | Net difference |
+| --- | ---: | ---: | ---: |
+| Monitor stands | 30 × €25 | 32 × €25 | +€50 |
+| Webcams | 25 × €70 | 25 × €68 | −€50 |
+| **Decision · Review required** | | | **€0.00** |
+
+## Try it in the browser
+
+1. Open **Purchase order** to check the original quantities and prices or download the CSV.
+2. In **Invoice review**, compare **DE-4102** with **EN-4101**, a genuine match.
+   **EN-4103** shows a €0.45 increase across 40 mice, or €18 in total.
+3. Choose **DE-4104** for a German scan. Tesseract reads the image on CPU.
+   Select the quantity finding to locate the printed **32** against **30** ordered.
+4. Choose **Create invoice**. Omit a product, duplicate a row or change the VAT.
+   Generate a PDF, review it and download the PDF and JSON report.
+
+All public examples are fictional. Use synthetic values and notes only. The demo
+accepts no document uploads and has no payment, email or accounting integration.
+Save your downloads before replacing a generated document or leaving the session.
+
+## How it works
+
+```mermaid
+flowchart LR
+    PDF[Invoice PDF] --> Q{Usable text?}
+    Q -->|Yes| T[Positioned words]
+    Q -->|No| OCR[CPU OCR]
+    OCR --> T
+    T --> I[Typed invoice]
+    I --> R[Arithmetic and SKU checks]
+    PO[Order CSV] --> R
+    R --> V[Review with PDF evidence]
+    V -->|Correct a reading| R
+    V --> J[JSON report]
+```
+
+The [extractor](src/invoice_lens/extraction.py) uses word positions and bilingual
+headings to reconstruct the invoice without seeing the order. The
+[comparison](src/invoice_lens/reconciliation.py) checks the order number, supplier
+and currency before matching rows. Decimal arithmetic checks prices, quantities,
+taxes and totals. Missing evidence keeps the bill in review.
+
+| Environment | Entry point | Scan engine | Documents |
+| --- | --- | --- | --- |
+| [Streamlit Community Cloud](https://invoice-lens.streamlit.app/) | [streamlit_app.py](streamlit_app.py) | Tesseract 5 · fast | Four built-in examples and a synthetic generator |
+| Full local app | [app.py](app.py) | PaddleOCR PP-OCRv6 Medium or Tesseract 5 · best | Local synthetic PDFs and order CSV, plus the generator |
+
+The public profile limits OCR to one worker per server process. The local profile
+supports a direct comparison between engines. Both use the same parser, decision
+rules, evidence viewer and correction history.
+
+## Measured results
+
+### Real invoice extraction
+
+**Reading a number and assigning it to the correct product are separate problems.**
+In the first run, PaddleOCR read all 33 marked amount strings correctly, yet the
+parser placed **0 of 21** billed amounts on the right row. Improving the parser’s
+handling of headings, columns and wrapped descriptions brought that to **21 of 21**
+on the same development pages.
+
+| OCR configuration | Correct line amounts on the right row | Correct gross totals | Warm median per page | Peak worker memory |
+| --- | ---: | ---: | ---: | ---: |
+| PaddleOCR PP-OCRv6 Medium | 21/21 | 12/12 | 10.90 s | 2,543 MiB |
+| Tesseract 5 · best | 20/21 | 10/12 | 3.95 s | 249 MiB |
+| Tesseract 5 · fast, used in the public demo | 20/21 | 11/12 | Unmeasured | Unmeasured |
+
+These are Windows CPU results on **12 development pages** from four suppliers,
+six English and six German. Times cover 11 warm pages and exclude PDF rendering
+and field parsing. The fast language packs were checked separately. No cloud
+latency or accuracy on unseen suppliers is claimed.
+
+The real pages had no verified purchase orders, so all 12 required review.
+[Benchmark protocol, field scores and failure analysis](benchmarks/RESULTS.md)
+
+### Synthetic reconciliation
+
+The four supplied local cases have known orders and expected decisions. The
+evaluator compares extracted headers, rows, amounts, differences and reasons.
+It loads labels only after processing all documents.
+
+| Synthetic case | Decision | Invoice minus order, net | Result |
+| --- | --- | ---: | --- |
+| INV-2601 | Match | €0.00 | Exact |
+| RE-2602 | Review | €0.00 | Both offsetting discrepancies found |
+| INV-2603 | Review | +€13.50 | Mouse unit price €12.95 vs €12.50 |
+| RE-2604 | Review | +€40.00 | Scanned keyboard quantity 52 vs 50 |
+
+**4 of 4 complete, zero false matches.** All 16 line items matched the extraction
+references. A review decision alone earns no credit for a missed field or discrepancy.
 
 ## Try the public demo locally
 
@@ -22,20 +116,47 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m streamlit run streamlit_app.py --server.address 127.0.0.1 --server.port 8502
 ```
 
-Open [the demo](http://127.0.0.1:8502). After setup, the workflow runs offline.
+Open [the local preview](http://127.0.0.1:8502). After setup, the workflow runs offline.
 See the [Community Cloud deployment guide](DEPLOYMENT.md) for the hosted setup.
 
-| Select | What to check |
-| --- | --- |
-| DE-4102 | Click each finding. Compare 32 stands against 30 ordered and €68 per webcam against €70. |
-| EN-4101 | All four items match. The net total is the same as DE-4102. |
-| EN-4103 | The wired mouse costs €15.45 instead of €15.00, a difference of €18 across 40 units. |
-| DE-4104 | Tesseract reads the image-only page. Check the highlighted quantity against the printed 32. |
+## Windows setup
 
-Open **Purchase order** to check the original quantities and prices. In **Create invoice**,
-try adjusting a price, selecting **Image-only scan** and running **Generate & reconcile**.
-Use fictional entries and notes only. Downloads and corrections belong to the current
-session. Export the PDF and JSON before generating a replacement.
+For the full local app, use PowerShell in the project root and Python 3.12. Initial setup downloads
+packages and model assets. The commands below include both CPU engines for the
+comparison. There is no API key or CUDA requirement.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-win-py312.lock
+.\.venv\Scripts\python.exe -m pip install -e ".[ui,dev,ocr,benchmark]"
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe .\scripts\setup_ocr.py --both
+```
+
+Setup verifies existing assets and downloads only missing or damaged files. The
+`--hosted` command below installs the fast language packs in a separate folder.
+Run it before the full suite to include the live public OCR regression tests.
+
+**Without local documents**, run these self-contained tests. They cover PDF
+generation, scan routing, session isolation, invoice arithmetic, freight in GBP,
+mixed VAT, redacted identifiers and changes to the column order.
+
+```powershell
+.\.venv\Scripts\python.exe .\scripts\setup_ocr.py --hosted
+.\.venv\Scripts\python.exe -m pytest -q tests/test_extraction.py tests/test_generator.py tests/test_demo.py tests/test_hosted.py
+```
+
+**For the interactive demo**, place the supplied order file in `data/purchase_orders.csv`.
+The generator works with this file alone. Add the supplied synthetic PDFs to
+`data/invoices/` for the four walkthrough cases. These local files are excluded from Git.
+Reserve that folder for synthetic material. Select `.venv\Scripts\python.exe` in VS Code.
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1 --server.port 8501
+```
+
+Open [the local workspace](http://127.0.0.1:8501). The address flag limits access
+to this computer. Press Ctrl+C in the terminal to stop the server.
 
 ## Try the supplied local cases
 
@@ -78,7 +199,7 @@ The supplied samples and reference CSV remain unchanged.
 
 ### Correct an OCR error
 
-On the same scan, switch **Scan engine** to **Tesseract**. On the tested Windows
+On the supplied **RE-2604** scan, switch **Scan engine** to **Tesseract**. On the tested Windows
 setup, the engine reads the letter O in the order number as a zero. The order
 lookup fails. This reading comes from live inference and can vary by installation.
 
@@ -116,89 +237,11 @@ download path for the example below.
 .\.venv\Scripts\python.exe -c "from pathlib import Path; from invoice_lens.report import ReviewReport; r = ReviewReport.model_validate_json(Path('reports/review.json').read_bytes()); print(r.current.status, len(r.changes))"
 ```
 
-## Windows setup
-
-Use PowerShell in the project root and Python 3.12. Initial setup downloads
-packages and model assets. The commands below include both CPU engines for the
-comparison. There is no API key or CUDA requirement.
-
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-win-py312.lock
-.\.venv\Scripts\python.exe -m pip install -e ".[ui,dev,ocr,benchmark]"
-.\.venv\Scripts\python.exe -m pip check
-.\.venv\Scripts\python.exe .\scripts\setup_ocr.py --both
-```
-
-If you already have an earlier version, stop Streamlit and rerun the
-two install commands, the dependency check and model setup. Setup verifies existing
-files in `models/` and downloads only missing or damaged assets. For a smaller
-demo installation use `pip install -e ".[ui,ocr]"` in a fresh environment and run
-`scripts/setup_ocr.py` without `--both`. The Tesseract walkthrough requires the
-full setup above.
-
-**Without local documents**, run these self-contained tests. They cover PDF
-generation, scan routing, session isolation, invoice arithmetic, freight in GBP,
-mixed VAT, redacted identifiers and changes to the column order.
-
-```powershell
-.\.venv\Scripts\python.exe .\scripts\setup_ocr.py --hosted
-.\.venv\Scripts\python.exe -m pytest -q tests/test_extraction.py tests/test_generator.py tests/test_demo.py tests/test_hosted.py
-```
-
-**For the interactive demo**, place the supplied order file in `data/purchase_orders.csv`.
-The generator works with this file alone. Add the supplied synthetic PDFs to
-`data/invoices/` for the four walkthrough cases. These local files are excluded from Git.
-Reserve that folder for synthetic material. Select `.venv\Scripts\python.exe` in VS Code.
-
-```powershell
-.\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1 --server.port 8501
-```
-
-Open [the local workspace](http://127.0.0.1:8501). The address flag limits access
-to this computer. Press Ctrl+C in the terminal to stop the server.
-
-## Measured results
-
-The synthetic PDFs are independent alternatives for the same purchase order.
-The evaluator checks extracted headers, exact rows, amounts, decision, differences
-and reasons. It loads labels only after processing all documents.
-
-| Synthetic case | Decision | Invoice minus order, net | Result |
-| --- | --- | ---: | --- |
-| INV-2601 | Match | €0.00 | Exact |
-| RE-2602 | Review | €0.00 | Both offsetting discrepancies found |
-| INV-2603 | Review | +€13.50 | Mouse unit price €12.95 vs €12.50 |
-| RE-2604 | Review | +€40.00 | Scanned keyboard quantity 52 vs 50 |
-
-**4 of 4 complete, zero false matches.** All 16 line items matched the extraction
-references. A review decision alone earns no credit for a missed field or discrepancy.
-
-### Real invoice extraction
-
-The [CPU benchmark](benchmarks/RESULTS.md) covers 12 public invoice pages from four
-suppliers. The parser was improved using these layouts. The numbers below measure
-development performance. New suppliers are needed to measure generalization.
-
-| Metric | PP-OCRv6 Medium | Tesseract 5 |
-| --- | ---: | ---: |
-| Correct line amount on the right row | 21/21 | 20/21 |
-| Correct net / VAT / gross totals | 12 / 12 / 12 | 11 / 11 / 10 |
-| Visible invoice numbers | 8/8 | 8/8 |
-| Hidden invoice numbers kept unknown | 4/4 | 4/4 |
-| Warm median seconds per page | 10.90 | 3.95 |
-
-**PaddleOCR is the default for scans.** Tesseract was faster and used less memory,
-but read a wrong gross amount and confused a letter in the synthetic order number
-with a digit. PaddleOCR left one ambiguous English date unknown. All 12 real pages
-required review because they lacked verified orders. The public demo uses synthetic
-files only. A separate [check of the public demo language packs](benchmarks/RESULTS.md#public-demo-language-packs)
-found 20/21 line amounts and 11/12 gross totals on the same pages.
-
 ## Reproduce the checks
 
-On Windows with Python 3.12.6 the full suite passed 161 tests. Supply the demo
-documents for integration tests and `evaluation/expected.json` for the synthetic evaluator.
+On Windows with Python 3.12.6 the full suite passed 162 tests. Run both model setup
+commands. Supply the original documents for integration tests and
+`evaluation/expected.json` for the synthetic evaluator.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
@@ -228,38 +271,28 @@ Run `benchmarks/evaluate.py --engine tesseract` for the alternative synthetic
 check. It returns a nonzero exit code on the known scan error. Keep source records,
 crops, model caches and the private `real_invoices/local_results/` files out of Git.
 
-## How decisions work
+## Engineering notes
 
-- **Synthetic input.** The [editor](ui/creator.py) starts from a copy of the order
-  values. [ReportLab](src/invoice_lens/invoice_pdf.py) writes the printed bill to
-  memory. For a scan, PDFium renders the page at 240 dpi and a fresh PDF embeds
-  the image alone. Review starts again from the PDF bytes. Editor values and
-  selected errors never reach the extractor.
-- **Document inspection.** pdfplumber extracts words. PDFium renders the visible page.
-  Evidence stores raw text, one-based page number and a box relative to the displayed
-  page. In a rotation test, default text ordering turned **52** into **25**.
-  Reading glyph direction from the text matrix fixed this and is regression-tested.
-- **OCR fallback.** A missing, sparse, damaged or image-heavy layer triggers an
-  isolated local CPU worker. It replaces that layer with evidence from the upright
-  page. Each word retains its displayed box and available recognition score.
-  Paddle scores apply to the recognized span. A high score cannot verify a price.
-  Missing assets, timeouts and unreadable scans keep the invoice in review.
-- **Independent extraction.** The parser groups words by position and locates columns
-  using bilingual headings. It has no order input. Dates and amounts need sufficient
-  context. An unreadable quantity stays unknown even if the order contains a plausible value.
-- **Validation.** Decimal arithmetic with half-up rounding checks lines, subtotal,
-  freight, VAT by rate and gross amount. The demo requires 19% VAT. The general
-  validator uses the printed rates. Derived values and corrections have separate provenance.
-- **Comparison.** A unique order number, supplier ID and currency must agree.
-  SKU matching tolerates reordered rows and reports missing, unexpected or duplicate
-  products. A change to both quantity and price creates two findings with one signed
-  line difference. Equal totals never clear an unresolved finding.
-- **Presentation.** The Python package owns the decisions. Streamlit serves the
-  preview and a local component links findings to evidence. Neither evaluation
-  folder is an application input.
-- **Review.** Each accepted change creates a new revision. The application rejects
-  stale submissions and reruns the same validation, order lookup and comparison.
-  Printed amounts remain independent of calculated values, including VAT totals.
+- **PDF evidence** — pdfplumber extracts words and PDFium renders upright pages.
+  A rotation bug once reversed **52** into **25**. Reading glyph direction from the
+  text matrix fixed the problem. The [document tests](tests/test_documents.py)
+  cover rotation and coordinate mapping.
+- **OCR routing** — Missing, sparse, damaged or image-heavy text layers trigger an
+  isolated CPU worker. It replaces that layer to avoid counting the same word twice.
+  Each observed field keeps the original text, page, bounding box, extraction
+  method and available confidence. A confidence score cannot verify an agreed price.
+- **Synthetic documents** — [ReportLab](src/invoice_lens/invoice_pdf.py) writes
+  an A4 PDF in memory. Image-only mode embeds a 240 dpi grayscale render in a fresh
+  PDF. The reader receives only the resulting bytes. The [demo tests](tests/test_demo.py)
+  check that a replacement PDF takes precedence over the editor's values.
+- **Decisions** — A unique SKU can match anywhere in the table. Missing, unexpected
+  and duplicate products require review. When quantity and price both change,
+  the two findings share one signed line difference. Half-up rounding applies
+  to cents. The synthetic cases require 19% VAT. The general validator reads
+  document-specific tax rates and freight.
+- **Corrections** — Each edit is bound to the displayed reading and revision.
+  Stale edits are rejected. The original observation, reason and updated result
+  stay available for inspection. The application never reads evaluation labels.
 
 ## Limits
 
@@ -268,6 +301,6 @@ and aligned rows. Wrapped lines, complex discounts and unfamiliar tax layouts ca
 require manual review. Text quality heuristics can reject pages with large logos
 or miss incomplete text. PDF inspection limits are 16 MiB, 50 pages and 24 million
 pixels per render. The app keeps the latest scan per engine in session memory
-and repeats comparison against the current order file. A human must verify any
+and repeats comparison against the active order. A human must verify any
 correction against the document. The demo has no persistent reviewer database,
 user authentication or approval workflow.
